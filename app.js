@@ -266,3 +266,6 @@ let scheduledRender=null;
 function makeRenderScheduler(request,cancel,run){let pending=null;return {schedule(){if(pending!==null)return;pending=request(()=>{pending=null;run()})},cancel(){if(pending!==null){cancel(pending);pending=null}}}}
 function scheduleRender(){if(!scheduledRender)scheduledRender=makeRenderScheduler(requestAnimationFrame,cancelAnimationFrame,render);scheduledRender.schedule()}
 function cancelScheduledRender(){if(scheduledRender)scheduledRender.cancel()}
+
+function analyzeExposure(data,stride=1){let dark=0,bright=0,sum=0,n=0;for(let p=0;p<data.length/4;p+=stride){const i=p*4;if(data[i+3]===0)continue;const l=.299*data[i]+.587*data[i+1]+.114*data[i+2];sum+=l;n++;if(l<=16)dark++;if(l>=239)bright++}return {mean:n?sum/n:0,dark:n?100*dark/n:0,bright:n?100*bright/n:0,samples:n}}
+$('analyzePortrait').onclick=()=>{if(!original){$('portraitDiagnosis').textContent='Загрузите фотографию';return}const v=analyzeExposure(original.data,Math.max(1,Math.floor(original.data.length/4/200000)));$('portraitDiagnosis').textContent='Яркость: '+v.mean.toFixed(1)+' / 255 · глубокие тени: '+v.dark.toFixed(1)+'% · яркие участки: '+v.bright.toFixed(1)+'% · выборка: '+v.samples+' пикс. · анализ всего кадра, без изменения фото.'};
