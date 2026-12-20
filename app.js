@@ -267,6 +267,7 @@ function wrinkleContrast(d,w,h,x,y,geometry){
 }
 function wrinkleConfidence(contrast){return adaptiveWrinkleWeight((contrast-3)/18)}
 function wrinkleScore(d,w,h,x,y){return wrinkleConfidence(wrinkleContrast(d,w,h,x,y))}
+function directionalToneTarget(d,w,h,p,g){if(!g||!(g.radius>0)||!(g.contrast>0)||!Number.isInteger(g.normalX)||!Number.isInteger(g.normalY)||Math.abs(g.normalX)>1||Math.abs(g.normalY)>1||(!g.normalX&&!g.normalY))return 0;const x=p%w,y=Math.floor(p/w),dx=g.normalX*g.radius,dy=g.normalY*g.radius;if(x-dx<0||x-dx>=w||x+dx<0||x+dx>=w||y-dy<0||y-dy>=h||y+dy<0||y+dy>=h)return 0;const lum=(a,b)=>{const i=(b*w+a)*4;return .299*d[i]+.587*d[i+1]+.114*d[i+2]};const center=lum(x,y),left=lum(x-dx,y-dy),right=lum(x+dx,y+dy);return Math.max(0,Math.min(24,g.contrast,Math.min(left,right)-center))}
 function directionalWrinkleLift(score,depth=3+18*score){const s=adaptiveWrinkleWeight(score);const d=Number.isFinite(depth)?Math.max(0,depth):0;const linear=d*1.15;return Math.sqrt(s)*(linear<=16?linear:16+8*(-Math.expm1(-(linear-16)/8)))}
 function retouchEdgeWeight(value){const a=Math.max(0,Math.min(1,value));if(a>=.25)return a;const t=a/.25;return a*t*(2-t)}
 
