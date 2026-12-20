@@ -68,6 +68,7 @@ function adaptiveWrinkleWeight(score){return Math.max(0,Math.min(1,Number.isFini
 
 function directionalWrinkleLift(score,depth=3+18*score){const s=adaptiveWrinkleWeight(score);const d=Number.isFinite(depth)?Math.max(0,depth):0;const linear=d*1.15;return Math.sqrt(s)*(linear<=16?linear:16+8*(-Math.expm1(-(linear-16)/8)))}
 
+function autoEnhanceMaskWeight(value){const a=Math.max(0,Math.min(1,value));return a*(1+.5*a*(1-a))}
 function retouchEdgeWeight(value){const a=Math.max(0,Math.min(1,value));if(a>=.25)return a;const t=a/.25;return a*t*(2-t)}
 
 function textureRetention(d,w,h,p){const x=p%w,y=Math.floor(p/w),lum=(a,b)=>{const i=(Math.max(0,Math.min(h-1,b))*w+Math.max(0,Math.min(w-1,a)))*4;return .299*d[i]+.587*d[i+1]+.114*d[i+2]};const center=lum(x,y),horizontal=Math.abs(lum(x-1,y)+lum(x+1,y)-2*center),vertical=Math.abs(lum(x,y-1)+lum(x,y+1)-2*center),diagonalA=Math.abs(lum(x-1,y-1)+lum(x+1,y+1)-2*center),diagonalB=Math.abs(lum(x-1,y+1)+lum(x+1,y-1)-2*center);return 1-.65*Math.min(1,Math.min(horizontal,vertical,diagonalA,diagonalB)/24)}
@@ -162,7 +163,7 @@ function workerRetouchPixels(pixels,w,h,allowed,cfg,tone,base,frequency,sampleMa
   else if(cfg.mode==='blemish')raw=Math.max(-20,Math.min(20,tone[p]*2+base[p]*.5));
   else if(cfg.mode==='shine')raw=-Math.max(0,Math.min(24,(Math.max(r,g,b)-180)*.32));
   else raw=localExposure(r,g,b,cfg.mode==='dodge'?1:-1);
-  const effectiveMask=wrinkle||auto?retouchEdgeWeight(weight):weight;
+  const effectiveMask=auto?autoEnhanceMaskWeight(weight):wrinkle?retouchEdgeWeight(weight):weight;
   const delta=Math.max(-Math.min(r,g,b),Math.min(raw*effectiveMask*cfg.strength/100,255-Math.max(r,g,b)));
   for(let k=0;k<3;k++)active[i+k]+=delta;
   if(auto&&cfg.redness){const correction=cfg.weights.redness*rednessCorrection(pixels,w,h,p)*effectiveMask*cfg.strength/100;active[i]-=correction;active[i+1]+=correction*.35}
