@@ -239,7 +239,7 @@ function reply(f,w=f.created.at(-1),data=new Uint8ClampedArray(f.ctx.original.da
   for(const [value,expected] of [[NaN,'none'],[Infinity,'none'],[-1,'none'],[3,'none'],[3.01,'fine'],[8.99,'fine'],[9,'medium'],[17.99,'medium'],[18,'deep'],[40,'deep']])assert.equal(c.wrinkleDepthBand(value),expected);
  });
  await test('wrinkle effect measures improvement, regression and empty masks',()=>{
-  const c=vm.createContext({wrinkleContrast:(d,w,h,x,y)=>d[y*w+x]});vm.runInContext(fn('measureWrinkleEffect'),c);
+  const c=vm.createContext({wrinkleContrast:(d,w,h,x,y)=>d[y*w+x]});vm.runInContext(fn('sampledMaskIndices')+'\n'+fn('measureWrinkleEffect'),c);
   const a=[20,10,2,30],b=[10,15,1,0],mask=[1,1,1,0];
   const result=c.measureWrinkleEffect(a,b,mask,4,1);
   assert.equal(result.sampled,2);assert.equal(result.improved,1);assert.equal(result.worsened,1);assert.equal(result.reduction,16.7);
@@ -247,7 +247,7 @@ function reply(f,w=f.created.at(-1),data=new Uint8ClampedArray(f.ctx.original.da
   assert.equal(c.measureWrinkleEffect(a,a,mask,4,1).reduction,0);
  });
  await test('texture retention distinguishes unchanged detail and flattened texture',()=>{
-  const c=vm.createContext({});vm.runInContext(fn('measureTextureEffect'),c);
+  const c=vm.createContext({});vm.runInContext(fn('sampledMaskIndices')+'\n'+fn('measureTextureEffect'),c);
   const rgba=values=>Uint8ClampedArray.from(values.flatMap(v=>[v,v,v,255]));
   const a=rgba([100,100,100,100,140,100,100,100,100]),b=rgba(Array(9).fill(100)),half=rgba([100,100,100,100,120,100,100,100,100]),mask=Array(9).fill(1);
   assert.equal(c.measureTextureEffect(a,a,mask,3,3).retention,100);
@@ -266,6 +266,15 @@ function reply(f,w=f.created.at(-1),data=new Uint8ClampedArray(f.ctx.original.da
    [{sampled:100,reduction:null,texture:{sampled:100,retention:null}},[]],
    [{sampled:100,reduction:20,texture:{sampled:100,retention:100}},[]]
   ])assert.deepEqual(Array.from(c.retouchQualityWarnings(effect)),expected);
+ });
+ await test('mask sampling covers sparse masks and bounds large samples',()=>{
+  const c=vm.createContext({});vm.runInContext(fn('sampledMaskIndices'),c);
+  const sparse=new Float32Array(50000);for(const p of [1,177,49999])sparse[p]=1;
+  assert.deepEqual(Array.from(c.sampledMaskIndices(sparse)),[1,177,49999]);
+  assert.equal(c.sampledMaskIndices(new Float32Array(100)).length,0);
+  const dense=new Float32Array(10000).fill(1),indices=Array.from(c.sampledMaskIndices(dense));
+  assert.equal(indices.length,2048);assert.equal(new Set(indices).size,2048);
+  assert.ok(indices[0]<5&&indices.at(-1)>9994);
  });
  console.log(n+' checks passed');
 })().catch(e=>{console.error(e);process.exitCode=1});
