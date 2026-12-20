@@ -21,12 +21,12 @@ const context=vm.createContext({
  $:k=>{reads.set(k,(reads.get(k)||0)+1);return el(k);},
  original:{width:w,height:h,data:pixels},c:{width:w,height:h},mask:new Float32Array(w*h),
  base:new Float32Array(w*h),tone:new Float32Array(w*h).fill(2),layers:[],after:null,
- showBefore:false,compare:false,showMask:false,showIdentity:false,identitySource:null,identityGuard:null,identityMap:null,
+ showBefore:false,compare:false,showMask:false,showChangeMap:false,showIdentity:false,identitySource:null,identityGuard:null,identityMap:null,
  ctx:{putImageData(){}},ImageData:class{constructor(data,width,height){Object.assign(this,{data,width,height})}},
  performance, queueAutosave(){},cancelScheduledRender(){},updateActiveTool(){},recordRenderTime(){},enhanceWeight:()=>1,
  cachedSkinMetric:()=>1,cachedWrinkleWeight:()=>0.5,cachedWrinkleContrast:()=>21,pigmentDetail:()=>false,darkDetail:()=>false,textureRetention:()=>1
 });
-const helpers=['retouchBufferNeeds','composeRetouch','auditComposite','pigmentDetail','applyFrequencyPixel','frequencyNaturalTexture','adaptiveWrinkleWeight','directionalWrinkleLift','retouchEdgeWeight','frequencyRadius','getRgbFrequencyLow','buildRgbFrequencyLow','frequencyChannelDelta','frequencyTextureWeight','frequencySelectiveWeight','render'];
+const helpers=['retouchBufferNeeds','composeRetouch','auditComposite','pigmentDetail','applyFrequencyPixel','frequencyNaturalTexture','adaptiveWrinkleWeight','directionalWrinkleLift','retouchEdgeWeight','autoEnhanceMaskWeight','paintChangeMap','frequencyRadius','getRgbFrequencyLow','buildRgbFrequencyLow','frequencyChannelDelta','frequencyTextureWeight','frequencySelectiveWeight','render'];
 vm.runInContext('let rgbFrequencySource=null,rgbFrequencyLow=null,rgbFrequencyRadius=0;'+helpers.map(k=>line(k)).join('\n')+'\nlet builds=0;const actualBuild=buildRgbFrequencyLow;buildRgbFrequencyLow=(...args)=>{builds++;return actualBuild(...args)};',context);
 const run = code=>vm.runInContext(code,context);
 const checks=[];
@@ -80,5 +80,11 @@ test('overlapping preview overlays share one scratch image without modifying exp
  assert.equal(run('render()'),true);assert.equal(allocations,2);assert.notEqual(drawn,context.after);assert.notEqual(drawn,context.original);
  assert.equal(run('auditComposite(original.data,after.data,mask,c.width,c.height,identityGuard).ok'),true);
  context.showMask=false;context.showIdentity=false;context.identityGuard=null;el('intensityMap').checked=false;context.ctx=ctx;context.ImageData=previous;
+});
+test('change map preview uses actual differences without modifying exported image',()=>{
+ let drawn;const ctx=context.ctx;context.ctx={putImageData:im=>drawn=im};context.showChangeMap=false;context.mask.fill(0);context.mask[10]=1;
+ assert.equal(run('render()'),true);const output=Array.from(context.after.data);
+ context.showChangeMap=true;assert.equal(run('render()'),true);assert.deepEqual(Array.from(context.after.data),output);assert.notEqual(drawn,context.after);assert.match(el('changeMapStatus').textContent,/Фактические изменения:/);
+ context.showChangeMap=false;context.ctx=ctx;
 });
 console.log(checks.length+' checks passed');

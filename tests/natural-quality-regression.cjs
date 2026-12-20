@@ -61,3 +61,9 @@ test('zone report assigns overlap once and excludes zero mask',()=>{c.a=new Uint
 run(fn('filterProblemCandidates'));
 test('problem search only narrows safe candidate map, preserves weights and reports zones',()=>{c.candidates=new Map([[0,.8],[1,.7],[2,.4],[3,.6]]);const q=run("filterProblemCandidates(candidates,4,{},[[0,0,2,2,1,'forehead'],[3,0,2,2,1,'eyes']],p=>[.5,.1,NaN,.8][p])");assert.equal(q.eligible,4);assert.equal(q.detected,2);assert.equal(q.zones.forehead,1);assert.equal(q.zones.eyes,1);assert.deepEqual([...c.candidates],[[0,.8],[3,.6]])});
 test('no confident wrinkles returns empty candidates without adding pixels',()=>{c.candidates=new Map([[2,.5]]);const q=run("filterProblemCandidates(candidates,4,{},[[2,0,2,2,1,'forehead']],()=>0)");assert.equal(q.detected,0);assert.equal(c.candidates.size,0)});
+
+
+run(fn('autoEnhanceMaskWeight'));
+test('auto mask preserves zero and full weight without double feathering',()=>{assert.equal(run('autoEnhanceMaskWeight(0)'),0);assert.equal(run('autoEnhanceMaskWeight(1)'),1);for(let i=1;i<100;i++){const a=i/100,v=run('autoEnhanceMaskWeight('+a+')');assert.ok(v>=a&&v<=1&&v<=a*1.125)}const worker=fs.readFileSync(require('node:path').join(__dirname,'../filter-worker.js'),'utf8');assert.ok(worker.includes(fn('autoEnhanceMaskWeight')))});
+run(fn('paintChangeMap'));
+test('change map highlights actual RGB changes only, never modifies result or alpha',()=>{c.a=new Uint8ClampedArray([10,20,30,255,10,20,30,255,10,20,30,255]);c.b=c.a.slice();c.b[0]=11;c.b[4]=15;c.b[11]=254;c.preview=c.b.slice();c.m=[1,0,1];const q=run('paintChangeMap(a,b,preview,m)');assert.equal(q.changed,2);assert.equal(q.weak,1);assert.equal(q.visible,1);assert.equal(q.active,1);assert.deepEqual([...c.b],[11,20,30,255,15,20,30,255,10,20,30,254]);assert.deepEqual([...c.preview.slice(8)],[10,20,30,254]);assert.equal(c.preview[3],255);assert.notEqual(c.preview[0],11)});
