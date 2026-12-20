@@ -10,7 +10,7 @@ function reference(pixels,w,h,mask,config,guard,layers=[]){
  const el=k=>controls[k]??(controls[k]={value:'0',checked:false,setAttribute(){}});
  const original={width:w,height:h,data:pixels};
  const ctx=vm.createContext({$:el,original,c:{width:w,height:h},mask,base:null,tone:null,layers,after:null,showBefore:false,compare:false,showMask:false,showChangeMap:false,problemPreview:null,showIdentity:false,identitySource:original,identityGuard:guard,identityMap:null,cloneOffset:config.offset??null,enhanceFace:config.face?{source:original,...config.face}:null,ctx:{putImageData(){}},ImageData:class{constructor(data,width,height){Object.assign(this,{data,width,height})}},performance,queueAutosave(){},cancelScheduledRender(){},updateActiveTool(){},recordRenderTime(){},enhanceWeight:k=>config.weights?.[k]??1,cachedSkinMetric:(k,p,fn)=>fn(pixels,w,h,p)});
- const names=[...helpers,'retouchBufferNeeds','composeRetouch','auditComposite','buildTone','buildCorrection','buildRgbFrequencyLow','getRgbFrequencyLow','frequencyRadius','naturalLimit','cachedWrinkleContrast','cachedWrinkleWeight','render'];
+ const names=[...helpers,'retouchBufferNeeds','composeRetouch','auditComposite','buildTone','buildCorrection','buildRgbFrequencyLow','getRgbFrequencyLow','frequencyRadius','naturalLimit','cachedWrinkleContrast','cachedWrinkleWeight','drawRetouchPreview','render'];
  vm.runInContext('let wrinkleCacheSource=null,wrinkleCache=null,rgbFrequencySource=null,rgbFrequencyLow=null,rgbFrequencyRadius=0;'+names.map(x=>fn(x)).join('\n'),ctx);
  assert.equal(vm.runInContext('render()',ctx),true,el('status').textContent);return {ctx,el};
 }
@@ -80,6 +80,7 @@ function reply(f,w=f.created.at(-1),data=new Uint8ClampedArray(f.ctx.original.da
  await test('rejected audited worker result falls back and cannot populate tone cache',()=>{
   const f=fake();f.fields.tone.value='50';f.ctx.render=o=>{f.rendered.push(o);return !o};f.run('renderPixelsInteractive(interactivePixelConfig())');f.created[0].onmessage({data:{type:'pixels',active:f.ctx.original.data.slice(),tone:new Float32Array(1000000)}});assert.equal(f.rendered.length,2);assert.equal(f.ctx.tone,null);assert.equal(f.run('pixelWorkerFailed'),true);
  });
+ await test('sub-megapixel auto and wrinkle modes use worker, lightweight modes retain threshold',()=>{const f=fake();f.ctx.original={...f.ctx.original,width:600,height:700};f.ctx.mask=new Float32Array(420000);f.ctx.mask[0]=1;f.fields.mode.value='autoEnhance';assert.equal(f.run('interactivePixelConfig().mode'),'autoEnhance');f.fields.mode.value='wrinkle';assert.equal(f.run('interactivePixelConfig().mode'),'wrinkle');f.fields.mode.value='dodge';assert.equal(f.run('interactivePixelConfig()'),null)});
  await test('unsupported modes and low memory avoid pixel worker',()=>{
   const f=fake();f.fields.mode.value='invalid';assert.equal(f.run('interactivePixelConfig()'),null);f.fields.mode.value='wrinkle';f.fields.adaptiveWrinkle.checked=false;assert.equal(f.run('interactivePixelConfig().adaptive'),false);f.fields.adaptiveWrinkle.checked=true;f.ctx.navigator.deviceMemory=2;f.ctx.original={...f.ctx.original,width:3000};assert.equal(f.run('interactivePixelConfig()'),null);
  });
