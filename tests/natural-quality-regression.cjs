@@ -54,3 +54,6 @@ test('masked impact excludes outside pixels and measures weak and chromatic edit
  c.b[0]=130;c.b[1]=70;q=run('maskedImpact(a,b,m)');assert.equal(q.meanRGB,10);assert.equal(q.weak,false);
 });
 console.log(tests.length+' checks passed');
+
+run('function frameCoordinates(frame,x,y){return [x,y]}');run(fn('zoneResultStats'));
+test('zone report assigns overlap once and excludes zero mask',()=>{c.a=new Uint8ClampedArray(12);c.b=c.a.slice();c.b[4]=10;c.b[8]=10;c.m=[1,1,0];const q=run("zoneResultStats(a,b,m,3,{},[[0,0,2,2,1,'forehead'],[1,0,2,2,1,'eyes']])");assert.equal(q.forehead.masked,1);assert.equal(q.eyes.masked,1);assert.equal(q.eyes.changed,1)});
