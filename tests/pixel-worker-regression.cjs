@@ -129,6 +129,7 @@ function reply(f,w=f.created.at(-1),data=new Uint8ClampedArray(f.ctx.original.da
  await test('initial auto enhancement skips intermediate full render and awaits audited final result',async()=>{
   const controls=new Map(),el=k=>{if(!controls.has(k))controls.set(k,{disabled:false,value:'0',textContent:'',setAttribute(){}});return controls.get(k)};
   const original={},mask=new Float32Array(2),checks=[{value:'forehead',checked:false}],c=vm.createContext({original,mask,down:false,erase:true,identitySource:null,identityGuard:null,autoMaskSource:null,autoMaskSnapshot:null,showMask:true,showIdentity:true,showBefore:true,compare:false,$:el,document:{querySelectorAll:()=>checks},applyEnhancementPreset(){},sameAutoMask:()=>false});
+  el('erase').click=()=>{c.erase=!c.erase};
   let zoneOptions,resolve;el('autoZone').onclick=async opts=>{zoneOptions=opts;mask[0]=1;c.identitySource=original;c.identityGuard=()=>false;return true};
   c.renderAutoEnhancement=()=>new Promise(r=>resolve=r);
   vm.runInContext(app.split('\n').find(l=>l.startsWith("$('autoEnhance').onclick=async()=>")),c);
