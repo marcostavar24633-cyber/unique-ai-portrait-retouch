@@ -19,10 +19,10 @@ function fake(){
  const original={width:1000,height:1000,data:new Uint8ClampedArray(4000000)},mask=new Float32Array(1000000);mask[0]=1;mask[1]=.5;
  const created=[],rendered=[],timers=new Map();let seq=0,rerender=0;
  class Worker{constructor(path){this.path=path;this.terminated=0;created.push(this)}postMessage(data,transfer){this.data=data;this.transfer=transfer}terminate(){this.terminated++}}
- const ctx=vm.createContext({original,mask,identitySource:original,identityGuard:(x,y)=>x===0&&y===0,down:false,navigator:{deviceMemory:4},Worker,Float32Array,Uint8ClampedArray,tone:null,base:null,rgbFrequencySource:null,rgbFrequencyLow:null,rgbFrequencyRadius:0,cloneOffset:null,enhanceFace:null,enhanceWeight:()=>1,$:k=>fields[k],setTimeout:f=>{timers.set(++seq,f);return seq},clearTimeout:id=>timers.delete(id),queueAutosave(){},cancelFilterJob(){},renderInteractive:()=>rerender++});
+ const ctx=vm.createContext({original,mask,identitySource:original,identityGuard:(x,y)=>x===0&&y===0,down:false,navigator:{deviceMemory:4},Worker,Float32Array,Uint32Array,Uint8ClampedArray,tone:null,base:null,rgbFrequencySource:null,rgbFrequencyLow:null,rgbFrequencyRadius:0,cloneOffset:null,enhanceFace:null,enhanceWeight:()=>1,$:k=>fields[k],setTimeout:f=>{timers.set(++seq,f);return seq},clearTimeout:id=>timers.delete(id),queueAutosave(){},cancelFilterJob(){},renderInteractive:()=>rerender++});
  ctx.render=options=>{rendered.push(options);return true};
  const run=s=>vm.runInContext(s,ctx);
- run('let pixelJob=null,pixelWorkerFailed=false;'+['interactivePixelConfig','frequencyRadius','activeIdentityGuard','pixelJobCurrent','cancelPixelJob','failPixelJob','retouchBufferNeeds','pixelBufferNeeds','validPixelResult','renderPixelsInteractive','equalPixels','deferStrokeRender'].map(x=>fn(x)).join('\n'));
+ run('let pixelJob=null,pixelWorkerFailed=false;'+['interactivePixelConfig','frequencyRadius','activeIdentityGuard','pixelJobCurrent','cancelPixelJob','failPixelJob','retouchBufferNeeds','pixelBufferNeeds','makeWorkerMask','validPixelResult','renderPixelsInteractive','equalPixels','deferStrokeRender'].map(x=>fn(x)).join('\n'));
  return {ctx,run,created,rendered,timers,fields,rerenders:()=>rerender};
 }
 function reply(f,w=f.created.at(-1),data=new Uint8ClampedArray(f.ctx.original.data)){w.onmessage({data:{type:'pixels',active:data}})}
@@ -52,7 +52,7 @@ function reply(f,w=f.created.at(-1),data=new Uint8ClampedArray(f.ctx.original.da
   ctx.good=pixels.slice();ctx.good[4]+=4;assert.equal(vm.runInContext('render({preparedActive:good})',ctx),true);assert.equal(ctx.after.data[4],104);assert.equal(ctx.after.data[12],102);
  });
  await test('worker snapshot excludes protected pixels, uses independent transfers, coalesces same request',()=>{
-  const f=fake();f.run('renderPixelsInteractive(interactivePixelConfig());renderPixelsInteractive(interactivePixelConfig())');assert.equal(f.created.length,1);const w=f.created[0];assert.equal(w.data.allowed[0],0);assert.equal(w.data.allowed[1],.5);assert.equal(f.ctx.mask[0],1);assert.notEqual(w.data.pixels,f.ctx.original.data);assert.equal(w.transfer.length,2);
+  const f=fake();f.run('renderPixelsInteractive(interactivePixelConfig());renderPixelsInteractive(interactivePixelConfig())');assert.equal(f.created.length,1);const w=f.created[0];assert.equal(w.data.allowed,null);assert.deepEqual([...w.data.indices],[1]);assert.deepEqual([...w.data.weights],[.5]);assert.equal(f.ctx.mask[0],1);assert.notEqual(w.data.pixels,f.ctx.original.data);assert.equal(w.transfer.length,3);
  });
  await test('stale mask and stale parameters never reach main renderer',()=>{
   for(const edit of [f=>f.ctx.mask[1]=.7,f=>f.fields.strength.value='99',f=>f.ctx.identityGuard=()=>false]){
@@ -153,7 +153,7 @@ function reply(f,w=f.created.at(-1),data=new Uint8ClampedArray(f.ctx.original.da
  });
  await test('heal receives full original sampling mask without transferring live mask',()=>{
   const f=fake();f.fields.mode.value='heal';f.run('renderPixelsInteractive(interactivePixelConfig())');const msg=f.created[0].data;
-  assert.equal(msg.allowed[0],0);assert.equal(msg.sampleMask[0],1);assert.notEqual(msg.sampleMask,f.ctx.mask);assert.ok(!f.created[0].transfer.includes(msg.sampleMask.buffer));
+  assert.equal(msg.allowed,null);assert.deepEqual([...msg.indices],[1]);assert.equal(msg.sampleMask[0],1);assert.notEqual(msg.sampleMask,f.ctx.mask);assert.ok(!f.created[0].transfer.includes(msg.sampleMask.buffer));
   f.fields.radius.value=20;reply(f);assert.equal(f.rendered.length,0);assert.equal(f.rerenders(),1);
  });
  await test('changed clone offset invalidates background result',()=>{
@@ -170,6 +170,48 @@ function reply(f,w=f.created.at(-1),data=new Uint8ClampedArray(f.ctx.original.da
   const cfg={mode:'heal',strength:60,tone:0,texture:70,textureLock:true,naturalLock:true,protectDetails:true,pigmentLock:true,radius:12};
   c.self.onmessage({data:{kind:'pixels',pixels:new Uint8ClampedArray(4),allowed:new Float32Array(1),width:1,height:1,tone:null,config:cfg,sampleMask:null}});assert.equal(reply.type,'error');
   c.self.onmessage({data:{kind:'pixels',pixels:new Uint8ClampedArray(4),allowed:new Float32Array(1),width:1,height:1,tone:null,config:{...cfg,mode:'clone',offset:{x:.5,y:1}}}});assert.equal(reply.type,'error');
+ });
+ await test('sparse mask uses bounded transfer and switches to dense for broad strokes',()=>{
+  const f=fake();f.ctx.mask.fill(0);f.ctx.mask.fill(.5,1000,11000);
+  f.run('renderPixelsInteractive(interactivePixelConfig())');const msg=f.created[0].data;
+  assert.equal(msg.indices.buffer.byteLength+msg.weights.buffer.byteLength,80000);assert.equal(msg.allowed,null);
+  f.run('cancelPixelJob()');f.ctx.mask.fill(.5);f.run('renderPixelsInteractive(interactivePixelConfig())');
+  const dense=f.created[1].data;assert.equal(dense.allowed.length,1000000);assert.equal(dense.allowed[0],0);assert.equal(dense.indices,null);
+ });
+ await test('real worker sparse and dense outputs match bit for bit in all ten modes, including cached inputs',async()=>{
+  const w=43,h=35,pixels=new Uint8ClampedArray(w*h*4),mask=new Float32Array(w*h);
+  for(let p=0;p<mask.length;p++){const v=100+p%121;pixels.set([v+5,v,v-8,p%13===0?100:255],p*4);if(p%17===0)mask[p]=(p%5+1)/5}
+  const guard=(x,y)=>x===0||y===0,allowed=mask.slice();for(let p=0;p<mask.length;p++)if(guard(p%w,Math.floor(p/w)))allowed[p]=0;
+  const indices=Uint32Array.from(allowed.keys()).filter(p=>allowed[p]>0),weights=Float32Array.from(indices,p=>allowed[p]);
+  const common={strength:73,texture:40,tone:30,textureLock:true,naturalLock:true,protectDetails:true,pigmentLock:true};
+  const configs=['wrinkle','dodge','burn','shine','frequency','autoEnhance','clone','heal','circles','blemish'].map(mode=>({...common,mode,
+   ...(mode==='frequency'?{radius:2,frequencyWrinkles:false}:mode==='clone'?{offset:{x:1,y:2}}:mode==='heal'?{radius:3}:mode==='autoEnhance'?{weights:{wrinkle:.8,tone:.9,shine:.7,eyes:.5,spots:.6,redness:.7},face:null,spots:true,redness:true}:{})}));
+  const thread=new Thread("const {parentPort}=require('node:worker_threads');global.self={postMessage:(v,t)=>parentPort.postMessage(v,t)};"+worker+"\nparentPort.on('message',data=>self.onmessage({data}));",{eval:true});
+  const send=data=>new Promise((resolve,reject)=>{thread.once('message',resolve);thread.once('error',reject);thread.postMessage(data)});
+  try{for(const cfg of configs){
+   const req={kind:'pixels',width:w,height:h,pixels,config:cfg,tone:null,sampleMask:cfg.mode==='heal'?mask:null};
+   const dense=await send({...req,allowed}),sparse=await send({...req,allowed:null,indices,weights});
+   assert.equal(dense.type,'pixels',cfg.mode);assert.deepEqual(sparse,dense,cfg.mode);
+   const reuse=await send({...req,allowed:null,indices,weights,omitInputCaches:true,tone:dense.tone??null,base:dense.base??null,frequency:dense.frequency??null});
+   assert.deepEqual(reuse,{type:'pixels',active:dense.active},cfg.mode);
+  }}finally{await thread.terminate()}
+ });
+ await test('worker rejects malformed sparse mask and accepts empty protected selection',()=>{
+  let result;const c=vm.createContext({self:{postMessage:r=>result=r},Uint8ClampedArray,Uint32Array,Float32Array});vm.runInContext(worker,c);
+  const config={mode:'dodge',strength:60,tone:0,texture:70,textureLock:true,naturalLock:true,protectDetails:true,pigmentLock:true};
+  const req={kind:'pixels',pixels:new Uint8ClampedArray(64).fill(100),allowed:null,width:4,height:4,tone:null,config};
+  for(const [idx,weights] of [[[2,2],[1,1]],[[3,2],[1,1]],[[16],[1]],[[1],[NaN]],[[1],[2]],[[1],[0]],[[1,2],[1]],[[0,1,2,3,4],[1,1,1,1,1]]]){
+   c.self.onmessage({data:{...req,indices:Uint32Array.from(idx),weights:Float32Array.from(weights)}});assert.equal(result.type,'error');
+  }
+  c.self.onmessage({data:{...req,indices:new Uint32Array(0),weights:new Float32Array(0)}});assert.equal(result.type,'pixels');assert.deepEqual(result.active,req.pixels);
+ });
+ await test('main accepts absent reused caches but rejects unexpected returned copies',()=>{
+  for(const unexpected of [false,true]){
+   const f=fake();f.fields.mode.value='blemish';f.ctx.base=new Float32Array(1000000);f.ctx.tone=new Float32Array(1000000);
+   f.run('renderPixelsInteractive(interactivePixelConfig())');const w=f.created[0];assert.equal(w.data.omitInputCaches,true);
+   const r={type:'pixels',active:f.ctx.original.data.slice()};if(unexpected)r.tone=new Float32Array(1000000);
+   w.onmessage({data:r});assert.equal(f.run('pixelWorkerFailed'),unexpected);assert.equal(!!f.rendered[0],!unexpected);
+  }
  });
  console.log(n+' checks passed');
 })().catch(e=>{console.error(e);process.exitCode=1});

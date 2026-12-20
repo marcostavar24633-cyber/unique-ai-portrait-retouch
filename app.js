@@ -522,23 +522,35 @@ function pixelJobCurrent(job,config){return job.source===original&&job.guard===a
 function cancelPixelJob(){const job=pixelJob;pixelJob=null;if(!job)return;clearTimeout(job.timer);job.worker.terminate();job.resolve?.(false)}
 function failPixelJob(job){if(pixelJob!==job)return;const source=job.source,resolve=job.resolve;job.resolve=null;cancelPixelJob();pixelWorkerFailed=true;let ok=false;if(source===original){ok=render()===true;$('status').textContent+=' · фоновая ретушь недоступна'}resolve?.(ok);return ok}
 function pixelBufferNeeds(config){return retouchBufferNeeds(config.mode,config.adaptive!==false,!!config.face,config.tone)}
-function validPixelResult(r,config,n){
+function makeWorkerMask(snapshot,guard,width){
+ const n=snapshot.length;let count=0;
+ for(let p=0;p<n;p++)if(snapshot[p]>0)count++;
+ // Sparse only when even the worst-case payload is at most half the dense size.
+ if(count<=n/4){
+  const indices=new Uint32Array(count),weights=new Float32Array(count);let j=0;
+  for(let p=0;p<n;p++)if(snapshot[p]>0&&(!guard||!guard(p%width,Math.floor(p/width)))){indices[j]=p;weights[j++]=snapshot[p]}
+  return {allowed:null,indices:indices.subarray(0,j),weights:weights.subarray(0,j)};
+ }
+ const allowed=snapshot.slice();
+ if(guard)for(let p=0;p<n;p++)if(allowed[p]>0&&guard(p%width,Math.floor(p/width)))allowed[p]=0;
+ return {allowed,indices:null,weights:null};
+}
+function validPixelResult(r,config,n,reused={}){
  const valid=(data,count)=>data instanceof Float32Array&&data.length===count,needs=pixelBufferNeeds(config);
- return r?.type==='pixels'&&r.active instanceof Uint8ClampedArray&&r.active.length===n*4&&(needs.tone?valid(r.tone,n):r.tone===undefined)&&(needs.base?valid(r.base,n):r.base===undefined)&&(r.frequency===undefined||config.mode==='frequency'&&valid(r.frequency,n*3));
+ return r?.type==='pixels'&&r.active instanceof Uint8ClampedArray&&r.active.length===n*4&&(needs.tone&&!reused.tone?valid(r.tone,n):r.tone===undefined)&&(needs.base&&!reused.base?valid(r.base,n):r.base===undefined)&&(r.frequency===undefined||!reused.frequency&&config.mode==='frequency'&&valid(r.frequency,n*3));
 }
 function renderPixelsInteractive(config){
  if(pixelJob&&pixelJobCurrent(pixelJob,config))return pixelJob.promise;
  cancelPixelJob();cancelFilterJob();
  const source=original,guard=activeIdentityGuard();let job;
  try{
-  const snapshot=mask.slice(),allowed=snapshot.slice();
-  if(guard)for(let p=0;p<allowed.length;p++)if(allowed[p]>0&&guard(p%source.width,Math.floor(p/source.width)))allowed[p]=0;
+  const snapshot=mask.slice(),{allowed,indices,weights}=makeWorkerMask(snapshot,guard,source.width);
   const worker=new Worker('./filter-worker.js');job={worker,source,guard,config,snapshot,timer:null};job.promise=new Promise(resolve=>job.resolve=resolve);pixelJob=job;
   worker.onmessage=e=>{
    if(pixelJob!==job)return;
    if(!pixelJobCurrent(job,interactivePixelConfig())){cancelPixelJob();if(original===source&&!down)renderInteractive();return}
    const r=e.data,n=source.width*source.height;
-   if(!validPixelResult(r,config,n)){failPixelJob(job);return}
+   if(!validPixelResult(r,config,n,job.reused)){failPixelJob(job);return}
    const resolve=job.resolve;job.resolve=null;cancelPixelJob();let ok=false;
    if(!down||!deferStrokeRender(source.width,source.height)){
     ok=render({preparedActive:r.active})===true;
@@ -550,8 +562,9 @@ function renderPixelsInteractive(config){
   worker.onerror=()=>failPixelJob(job);worker.onmessageerror=()=>failPixelJob(job);job.timer=setTimeout(()=>failPixelJob(job),45000);
   const pixels=new Uint8ClampedArray(source.data),needs=pixelBufferNeeds(config),toneCopy=needs.tone&&tone?tone.slice():null,baseCopy=needs.base&&base?base.slice():null;
   const frequencyCopy=config.mode==='frequency'&&config.texture<100&&rgbFrequencySource===source&&rgbFrequencyRadius===config.radius&&rgbFrequencyLow?rgbFrequencyLow.slice():null;
-  const transfer=[pixels.buffer,allowed.buffer];for(const buffer of [toneCopy,baseCopy,frequencyCopy])if(buffer)transfer.push(buffer.buffer);
-  worker.postMessage({kind:'pixels',pixels,width:source.width,height:source.height,allowed,config,tone:toneCopy,base:baseCopy,frequency:frequencyCopy,sampleMask:config.mode==='heal'?snapshot:null},transfer);
+  job.reused={tone:!!toneCopy,base:!!baseCopy,frequency:!!frequencyCopy};
+  const transfer=[pixels.buffer];for(const buffer of [allowed,indices,weights,toneCopy,baseCopy,frequencyCopy])if(buffer)transfer.push(buffer.buffer);
+  worker.postMessage({kind:'pixels',pixels,width:source.width,height:source.height,allowed,indices,weights,omitInputCaches:true,config,tone:toneCopy,base:baseCopy,frequency:frequencyCopy,sampleMask:config.mode==='heal'?snapshot:null},transfer);
   queueAutosave();$('status').textContent='Локальная ретушь в фоне…';return job.promise;
  }catch(e){if(job){failPixelJob(job);return job.promise}else{pixelWorkerFailed=true;return render()}}
 }
