@@ -45,7 +45,7 @@ $('autoZone').onclick=async(options)=>{
   if(typeof diagnosticEvent==='function')diagnosticEvent('face-detection',{faces:faces.length});if(faces.length!==1){$('status').textContent='Для авторетуши требуется одно распознанное лицо. Найдено: '+faces.length;return false}
   const points=faces[0].points,b=faces[0].boundingBox,frame=faceLocalFrame(points,c.width,c.height,b);
   const protectedPixel=makeProtection(points,c.width,c.height,b),areas=faceZoneAreas(points,c.width,c.height,frame,selected,weights);
-  identitySource=source;identityMap=null;identityGuard=protectedPixel;enhanceFace={source,frame,eyeAreas:faceZoneAreas(points,c.width,c.height,frame,['eyes'],{eyes:1})};$('identityStatus').textContent='Защита черт активна';
+  identitySource=source;identityMap=null;identityGuard=protectedPixel;enhanceFace={source,frame,areas,eyeAreas:faceZoneAreas(points,c.width,c.height,frame,['eyes'],{eyes:1})};$('identityStatus').textContent='Защита черт активна';
   const upperContour=[127,162,21,54,103,67,109,10,338,297,332,284,251,389,356].map(i=>[points[i].x*c.width,points[i].y*c.height]);
   const foreheadPolygon=[127,162,21,54,103,67,109,10,338,297,332,284,251,389,356,300,293,334,296,336,107,66,105,63,70].map(i=>[points[i].x*c.width,points[i].y*c.height]);
   const skinProfile=sampleSkinProfile(source.data,c.width,c.height,frame,protectedPixel);
@@ -593,9 +593,16 @@ function renderPixelsInteractive(config){
   queueAutosave();$('status').textContent='Локальная ретушь в фоне…';return job.promise;
  }catch(e){if(job){failPixelJob(job);return job.promise}else{pixelWorkerFailed=true;return render()}}
 }
+function zoneResultStats(a,b,mask,w,frame,areas){
+ const stats={};for(const area of areas)stats[area[5]]={masked:0,changed:0};
+ for(let p=0;p<mask.length;p++){if(!(mask[p]>0))continue;const [u,v]=frameCoordinates(frame,p%w,Math.floor(p/w));let best=null,score=0;for(const [cx,cy,rx,ry,weight,zone] of areas){if(!(rx>0&&ry>0))continue;const t=1-Math.hypot((u-cx)/rx,(v-cy)/ry);if(t>score){score=t;best=zone}}if(best===null)continue;const q=stats[best],i=p*4;q.masked++;if(a[i]!==b[i]||a[i+1]!==b[i+1]||a[i+2]!==b[i+2])q.changed++}
+ return stats;
+}
 async function renderAutoEnhancement(){
  const source=original,cfg=!pixelWorkerFailed&&typeof Worker==='function'?interactivePixelConfig():null;
+ $('zoneResult').textContent='Обработка выбранных зон лица…';
  const ok=await (cfg?.mode==='autoEnhance'?renderPixelsInteractive(cfg):render());
+ if(source===original){const face=enhanceFace;if(ok&&after&&face?.source===source&&face.areas){const stats=zoneResultStats(source.data,after.data,mask,c.width,face.frame,face.areas),names={forehead:'Лоб',glabella:'Межбровье',eyes:'Вокруг глаз',cheeks:'Щёки',folds:'Носогубные складки',chin:'Подбородок'};$('zoneResult').textContent=Object.entries(stats).map(([z,q])=>(names[z]||z)+': '+q.changed+' / '+q.masked+' пикс.').join(' · ');if(diagnosticActive)diagnosticEvent('zone-result',stats)}else $('zoneResult').textContent=ok?'Нет данных о зонах':'Обработка не завершена';}
  if(ok&&after&&source===original&&!down&&$('mode').value==='autoEnhance'&&typeof diagnosticActive!=='undefined'&&diagnosticActive){
   const effect={...measureWrinkleEffect(source.data,after.data,mask,c.width,c.height),texture:measureTextureEffect(source.data,after.data,mask,c.width,c.height)};
   const impact=maskedImpact(source.data,after.data,mask);let total=0,effective=0,soft=0,guarded=0;for(let p=0;p<mask.length;p++){const v=mask[p];if(!(v>0))continue;total+=v;effective+=retouchEdgeWeight(v);if(v<.25)soft++;if(identitySource===source&&identityGuard&&identityGuard(p%c.width,Math.floor(p/c.width)))guarded++}const warnings=retouchQualityWarnings(effect);if(impact.weak)warnings.push('weak-pixel-impact');if(effect.sampled<30)warnings.push('insufficient-wrinkle-samples');diagnosticEvent('auto-enhance-effect',{...effect,impact,maskStats:{meanWeight:impact.masked?total/impact.masked:0,meanEffectiveWeight:impact.masked?effective/impact.masked:0,soft,guarded},warnings,strength:Number($('strength').value)});
@@ -747,7 +754,7 @@ function resetImageCaches(){
  rgbFrequencySource=null;rgbFrequencyLow=null;rgbFrequencyRadius=0;
  wrinkleCacheSource=null;wrinkleCache=null;skinMetricSource=null;skinMetricCache.clear();
  identitySource=null;identityGuard=null;identityMap=null;enhanceFace=null;
- autoMaskSource=null;autoMaskSnapshot=null;renderStatsSource=null;renderStats=[];
+ $('zoneResult').textContent='';autoMaskSource=null;autoMaskSnapshot=null;renderStatsSource=null;renderStats=[];
 }
 function getRgbFrequencyLow(scale){const radius=frequencyRadius(original.width,original.height,scale);if(!rgbFrequencyLow||rgbFrequencySource!==original||rgbFrequencyRadius!==radius){rgbFrequencyLow=null;rgbFrequencyLow=buildRgbFrequencyLow(original.data,original.width,original.height,radius);rgbFrequencySource=original;rgbFrequencyRadius=radius}return rgbFrequencyLow}
 function buildRgbFrequencyLow(d,w,h,radius=frequencyRadius(w,h,100)){
