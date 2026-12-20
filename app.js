@@ -593,7 +593,15 @@ function renderPixelsInteractive(config){
   queueAutosave();$('status').textContent='Локальная ретушь в фоне…';return job.promise;
  }catch(e){if(job){failPixelJob(job);return job.promise}else{pixelWorkerFailed=true;return render()}}
 }
-function renderAutoEnhancement(){const cfg=!pixelWorkerFailed&&typeof Worker==='function'?interactivePixelConfig():null;return cfg?.mode==='autoEnhance'?renderPixelsInteractive(cfg):render()}
+async function renderAutoEnhancement(){
+ const source=original,cfg=!pixelWorkerFailed&&typeof Worker==='function'?interactivePixelConfig():null;
+ const ok=await (cfg?.mode==='autoEnhance'?renderPixelsInteractive(cfg):render());
+ if(ok&&after&&source===original&&!down&&$('mode').value==='autoEnhance'&&typeof diagnosticActive!=='undefined'&&diagnosticActive){
+  const effect={...measureWrinkleEffect(source.data,after.data,mask,c.width,c.height),texture:measureTextureEffect(source.data,after.data,mask,c.width,c.height)};
+  diagnosticEvent('auto-enhance-effect',{...effect,warnings:retouchQualityWarnings(effect),strength:Number($('strength').value)});
+ }
+ return ok;
+}
 
 
 // A single short-lived worker prepares immutable source-dependent buffers.
