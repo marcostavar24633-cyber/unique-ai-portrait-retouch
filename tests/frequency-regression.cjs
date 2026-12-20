@@ -24,7 +24,7 @@ const context=vm.createContext({
  showBefore:false,compare:false,showMask:false,showIdentity:false,identitySource:null,identityGuard:null,identityMap:null,
  ctx:{putImageData(){}},ImageData:class{constructor(data,width,height){Object.assign(this,{data,width,height})}},
  performance, queueAutosave(){},cancelScheduledRender(){},updateActiveTool(){},recordRenderTime(){},enhanceWeight:()=>1,
- cachedSkinMetric:()=>1,cachedWrinkleWeight:()=>0.5,darkDetail:()=>false,textureRetention:()=>1
+ cachedSkinMetric:()=>1,cachedWrinkleWeight:()=>0.5,cachedWrinkleContrast:()=>21,darkDetail:()=>false,textureRetention:()=>1
 });
 const helpers=['adaptiveWrinkleWeight','directionalWrinkleLift','retouchEdgeWeight','frequencyRadius','getRgbFrequencyLow','buildRgbFrequencyLow','frequencyChannelDelta','frequencyTextureWeight','frequencySelectiveWeight','render'];
 vm.runInContext('let rgbFrequencySource=null,rgbFrequencyLow=null,rgbFrequencyRadius=0;'+helpers.map(k=>line(k)).join('\n')+'\nlet builds=0;const actualBuild=buildRgbFrequencyLow;buildRgbFrequencyLow=(...args)=>{builds++;return actualBuild(...args)};',context);
