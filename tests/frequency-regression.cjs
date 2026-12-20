@@ -1,0 +1,42 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const source = fs.readFileSync(require('node:path').join(__dirname, '../app.js'), 'utf8');
+const line = (name, code=source) => {
+  const match=code.split('\n').find(l=>l.startsWith('function '+name+'('));
+  assert.ok(match, name);return match;
+};
+const w=7,h=7;
+const pixels=new Uint8ClampedArray(w*h*4);
+for(let p=0;p<w*h;p++)pixels.set([100+(p*13)%70,90+(p*7)%60,75+(p*11)%80,255],p*4);
+const fields = new Map(), reads = new Map();
+const el = k => {
+ if(!fields.has(k))fields.set(k,{checked:false,value:'0',type:'text',tagName:'INPUT',setAttribute(){},previousElementSibling:{}});
+ return fields.get(k);
+};
+for(const [k,v] of Object.entries({mode:'frequency',strength:'80',texture:'30',tone:'20',radius:'12',frequencyScale:'100'}))el(k).value=v;
+el('frequencyScale').tagName='SELECT';
+el('frequencyScale').options=[50,100,200].map(value=>({value:String(value)}));
+const context=vm.createContext({
+ $:k=>{reads.set(k,(reads.get(k)||0)+1);return el(k);},
+ original:{width:w,height:h,data:pixels},c:{width:w,height:h},mask:new Float32Array(w*h),
+ base:new Float32Array(w*h),tone:new Float32Array(w*h).fill(2),layers:[],after:null,
+ showBefore:false,compare:false,showMask:false,showIdentity:false,identitySource:null,identityGuard:null,identityMap:null,
+ ctx:{putImageData(){}},ImageData:class{constructor(data,width,height){Object.assign(this,{data,width,height})}},
+ performance, queueAutosave(){},cancelScheduledRender(){},updateActiveTool(){},recordRenderTime(){},enhanceWeight:()=>1,
+ cachedSkinMetric:()=>1,cachedWrinkleWeight:()=>0.5,darkDetail:()=>false,textureRetention:()=>1
+});
+const helpers=['frequencyRadius','getRgbFrequencyLow','buildRgbFrequencyLow','frequencyChannelDelta','frequencyTextureWeight','frequencySelectiveWeight','render'];
+vm.runInContext('let rgbFrequencySource=null,rgbFrequencyLow=null,rgbFrequencyRadius=0;'+helpers.map(k=>line(k)).join('\n')+'\nlet builds=0;const actualBuild=buildRgbFrequencyLow;buildRgbFrequencyLow=(...args)=>{builds++;return actualBuild(...args)};',context);
+const run = code=>vm.runInContext(code,context);
+const checks=[];
+function test(name, fn){fn();checks.push(name);console.log('PASS', name)}
+test('empty mask skips RGB allocation',()=>{run('render()');assert.equal(run('builds'),0);assert.deepEqual(Array.from(context.after.data),Array.from(pixels))});
+test('frequency render caches one blur and reads scale once',()=>{context.mask[10]=0.5;context.mask[11]=1;reads.clear();run('render()');assert.equal(run('builds'),1);assert.equal(reads.get('frequencyScale'),1);run('render()');assert.equal(run('builds'),1)});
+test('masked RGB matches reference; pixels outside and alpha unchanged',()=>{const low=run('rgbFrequencyLow');for(let p=0;p<w*h;p++){for(let k=0;k<4;k++){const i=p*4+k;let expected=pixels[i];if(k<3&&context.mask[p])expected=new Uint8ClampedArray([expected+context.mask[p]*.8*(.4-(expected-low[p*3+k])*.7)])[0];assert.equal(context.after.data[i],expected)}}});
+test('zero intensity skips blur for new source',()=>{context.original={...context.original};el('strength').value='0';run('render()');assert.equal(run('builds'),1);assert.deepEqual(Array.from(context.after.data),Array.from(pixels));el('strength').value='80'});
+test('100% texture and zero tone skip blur',()=>{el('texture').value='100';el('tone').value='0';run('render()');assert.equal(run('builds'),1);assert.deepEqual(Array.from(context.after.data),Array.from(pixels));el('texture').value='30';el('tone').value='20'});
+test('source change recomputes blur',()=>{run('render()');assert.equal(run('builds'),2)});
+test('cache invalidation releases buffers and old source refs',()=>{const start=source.indexOf('function resetImageCaches(){'),end=source.indexOf('\n}',start)+2;run('let wrinkleCacheSource=original,wrinkleCache=[1],skinMetricSource=original,skinMetricCache=new Map([[1,2]]),enhanceFace={source:original},autoMaskSource=original,autoMaskSnapshot=[1],renderStatsSource=original,renderStats=[1];'+source.slice(start,end)+';resetImageCaches()');assert.equal(run('rgbFrequencyLow'),null);assert.equal(run('rgbFrequencySource'),null);assert.equal(run('skinMetricCache.size'),0);assert.equal(run('wrinkleCache'),null);assert.equal(run('autoMaskSource'),null)});
+test('project settings restore checkboxes and scale; legacy fields remain compatible',()=>{const start=source.indexOf('const projectFields='),end=source.indexOf('async function saveProject(',start);run(source.slice(start,end));el('frequencyScale').value='200';el('frequencyWrinkles').checked=false;el('textureLock').checked=true;const settings=run('captureProjectSettings()');el('frequencyScale').value='50';el('frequencyWrinkles').checked=true;el('textureLock').checked=false;context.settings=settings;run('restoreProjectSettings(settings)');assert.equal(el('frequencyScale').value,'200');assert.equal(el('frequencyWrinkles').checked,false);assert.equal(el('textureLock').checked,true);run('restoreProjectSettings({frequencyScale:"invalid",frequencyWrinkles:"false",strength:"25"})');assert.equal(el('frequencyScale').value,'200');assert.equal(el('frequencyWrinkles').checked,false);assert.equal(el('strength').value,'25')});
+console.log(checks.length+' checks passed');
