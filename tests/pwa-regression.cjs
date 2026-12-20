@@ -30,5 +30,12 @@ function copy(s){return {...s,mask:s.mask.slice(),settings:{...s.settings},layer
  await test('update refuses activation after failed project save',async()=>{const t=clientCase({saved:false});await t.run('applyPwaUpdate()');assert.equal(t.messages.length,0);assert.equal(t.body.inert,false);assert.equal(t.counts().reloads,0)});
  await test('update activates after verified save and marks session before reload',async()=>{const t=clientCase();await t.run('applyPwaUpdate()');assert.equal(t.messages[0].type,'RETOUCH_ACTIVATE_UPDATE');assert.equal(t.body.inert,true);assert.equal(t.counts().reloads,0);t.run('pwaActivated=true;reloadUpdatedApp()');assert.equal(t.counts().reloads,1);assert.equal(t.session.get('retouch-restore-after-update'),'1')});
  await test('updates with changed project or failed session marker do not reload',async()=>{const current=copy(snapshot),t=clientCase({current});await t.run('applyPwaUpdate()');current.mask[1]=.8;t.run('pwaActivated=true;reloadUpdatedApp()');assert.equal(t.counts().reloads,0);assert.equal(t.body.inert,false);const q=clientCase({activated:true,storageFails:true});await q.run('applyPwaUpdate()');assert.equal(q.counts().reloads,0);assert.equal(q.body.inert,false)});
+ await test('startup restores saved autosave session on ordinary reload and respects opt-out',async()=>{
+  for(const [enabled,marker,flag,existing,expected] of [[true,true,false,false,1],[false,true,false,false,0],[true,false,false,false,0],[false,false,true,false,1],[true,true,false,true,0]]){
+   let restores=0;const controls={};
+   const x=vm.createContext({$:id=>controls[id]??(controls[id]={}),localStorage:{getItem:()=>String(enabled)},sessionStorage:{getItem:()=>flag?'1':null,removeItem(){}},readSessionMarker:()=>marker?{}:null,original:existing?{}:null,restoreProject:async()=>{restores++},applyPwaUpdate(){},checkPwaUpdate(){},checkPwaDiagnostics(){},window:{addEventListener(){}},navigator:{},pwaStatus(){}});
+   vm.runInContext('async '+fn('initPwa'),x);await vm.runInContext('initPwa()',x);assert.equal(restores,expected);
+  }
+ });
  console.log(count+' checks passed');
 })().catch(err=>{console.error(err);process.exitCode=1});
