@@ -34,7 +34,7 @@ function finish(){if(stroke&&stroke.size)queueAutosave();down=false;last=null;if
 c.onpointerdown=e=>{if(!original||down||panMode||compare||e.pointerType==='touch')return;down=true;stroke=new Map();c.setPointerCapture(e.pointerId);paint(e)};c.onpointermove=paint;c.onpointerup=c.onpointercancel=finish;$('undo').onclick=()=>{if(down||!mask)return;const h=history.pop();if(h){for(const [p,v] of h)mask[p]=v;render()}};$('erase').onclick=()=>{erase=!erase;$('erase').textContent=erase?'Ластик активен':'Ластик';$('erase').setAttribute('aria-pressed',String(erase))};$('maskView').onclick=()=>{showMask=!showMask;$('maskView').setAttribute('aria-pressed',String(showMask));render()};$('strength').oninput=scheduleRender;$('clear').onclick=()=>{if(mask){mask.fill(0);history=[];render()}};$('before').onclick=()=>{compare=false;$('compare').setAttribute('aria-pressed','false');$('compareControls').hidden=true;showBefore=!showBefore;render()};$('save').onclick=exportRetouched;
 const zones={forehead:[[.50,.24,.31,.12]],glabella:[[.50,.39,.07,.07]],eyes:[[.30,.53,.13,.045],[.70,.53,.13,.045]],cheeks:[[.26,.65,.14,.12],[.74,.65,.14,.12]],folds:[[.35,.72,.045,.10],[.65,.72,.045,.10]],chin:[[.50,.88,.17,.055]]};
 let autoZoneBusy=false;
-$('autoZone').onclick=async()=>{
+$('autoZone').onclick=async(options)=>{
  if(!original||down||projectLoading||autoZoneBusy)return false;
  const source=original,selected=Array.from(document.querySelectorAll('input[name=autoZone]:checked'),e=>e.value),weights=Object.fromEntries(selected.map(z=>[z,Number($('zone_'+z).value)/100]));
  if(!selected.length){$('status').textContent='Выберите хотя бы одну зону';return false}
@@ -53,7 +53,7 @@ $('autoZone').onclick=async()=>{
   const candidates=buildZoneCandidates(source.data,c.width,c.height,mask,frame,areas,protectedPixel,skinProfile,upperContour,foreheadPolygon);
   const changes=applyZoneCandidates(mask,candidates,c.width,c.height);
   if(changes.size){history.push(changes);if(history.length>15)history.shift()}
-  showBefore=false;showMask=true;render();$('maskView').setAttribute('aria-pressed','true');$('status').textContent+=' · Проверьте приблизительную маску, уточните ластиком.';return true;
+  showBefore=false;showMask=true;$('maskView').setAttribute('aria-pressed','true');if(options?.deferRender){queueAutosave();$('status').textContent='Маска подготовлена · локальная ретушь'}else{render();$('status').textContent+=' · Проверьте приблизительную маску, уточните ластиком.'}return true;
  }catch(e){if(source===original)$('status').textContent='Не удалось построить маску: '+(e.message||'неизвестная ошибка')+'. Повторите попытку.';return false}
  finally{autoZoneBusy=false;$('autoZone').disabled=false;if(input){input.width=0;input.height=0}}
 };
@@ -317,11 +317,11 @@ function cachedWrinkleContrast(p){
 function cachedWrinkleWeight(p){return wrinkleConfidence(cachedWrinkleContrast(p))}
 
 function textureRetention(d,w,h,p){const x=p%w,y=Math.floor(p/w),lum=(a,b)=>{const i=(Math.max(0,Math.min(h-1,b))*w+Math.max(0,Math.min(w-1,a)))*4;return .299*d[i]+.587*d[i+1]+.114*d[i+2]};const center=lum(x,y),horizontal=Math.abs(lum(x-1,y)+lum(x+1,y)-2*center),vertical=Math.abs(lum(x,y-1)+lum(x,y+1)-2*center),diagonalA=Math.abs(lum(x-1,y-1)+lum(x+1,y+1)-2*center),diagonalB=Math.abs(lum(x-1,y+1)+lum(x+1,y-1)-2*center);return 1-.65*Math.min(1,Math.min(horizontal,vertical,diagonalA,diagonalB)/24)}
-$('textureLock').onchange=render;
+$('textureLock').onchange=scheduleRender;
 
 function naturalBounds(d,w,h,p){const x=p%w,y=Math.floor(p/w),lum=(a,b)=>{const i=(Math.max(0,Math.min(h-1,b))*w+Math.max(0,Math.min(w-1,a)))*4;return .299*d[i]+.587*d[i+1]+.114*d[i+2]};const center=lum(x,y);let high=center,low=center;for(let j=-2;j<=2;j++)for(let i=-2;i<=2;i++){const v=lum(x+i,y+j);high=Math.max(high,v);low=Math.min(low,v)}return [-Math.min(12,(center-low)*.65),Math.min(18,(high-center)*.65)]}
 function naturalLimit(raw,d,w,h,p){const bounds=original&&d===original.data&&w===original.width&&h===original.height?cachedSkinMetric('natural',p,naturalBounds):naturalBounds(d,w,h,p);return Math.max(bounds[0],Math.min(raw,bounds[1]))}
-$('naturalLock').onchange=render;
+$('naturalLock').onchange=scheduleRender;
 
 function auditComposite(a,b,covered,w,h,guard){
  if(!a||!b||!covered||a.length!==b.length||a.length!==w*h*4||covered.length!==w*h)return {ok:false,changed:0,outside:0,protectedDiff:0,alphaChanged:0};
@@ -410,7 +410,7 @@ function wrinkleComponents(scores,w,h,minSize=4){const seen=new Uint8Array(score
 $('wrinkleObjects').onclick=()=>{if(!original||down||!mask.some(v=>v>0))return;const scores=new Float32Array(mask.length);for(let p=0;p<mask.length;p++)if(mask[p]>0&&!(identitySource===original&&identityGuard&&identityGuard(p%c.width,Math.floor(p/c.width))))scores[p]=cachedWrinkleWeight(p);const groups=wrinkleComponents(scores,c.width,c.height);$('wrinkleObjectsStatus').textContent='Кандидаты отдельных линий: '+groups.length+' · пикселей: '+groups.reduce((n,g)=>n+g.indices.length,0)};
 
 function enhancementDelta(tone,score,depth,texture,peak,d,w,h,p,weights){const wrinkle=directionalWrinkleLift(score,depth)*texture*.7*weights.wrinkle,even=tone*.45*weights.tone,shine=-Math.max(0,peak-205)*.08*weights.shine;return naturalLimit(wrinkle+even+shine,d,w,h,p)}
-$('autoEnhance').onclick=async()=>{if(!original||down||$('oneTouch').disabled||$('autoEnhance').disabled)return;if(mask.some(v=>v>0)){if(autoMaskSource===original&&sameAutoMask(mask,autoMaskSnapshot)&&$('mode').value==='autoEnhance'&&identitySource===original&&identityGuard){showBefore=false;compare=true;$('compareControls').hidden=false;$('compare').setAttribute('aria-pressed','true');render();$('status').textContent+=' · Автоулучшение пересчитано';return}$('status').textContent='Сохраните ручную маску в слой или очистите её перед автоулучшением';return}const source=original,btn=$('autoEnhance'),checks=[...document.querySelectorAll('input[name=autoZone]')],old=checks.map(e=>e.checked),weights=checks.map(e=>$('zone_'+e.value)),values=weights.map(e=>e.value);btn.disabled=true;try{checks.forEach(e=>e.checked=true);weights.forEach(e=>e.value=100);const ok=await $('autoZone').onclick();if(!ok||source!==original||identitySource!==source||!identityGuard||!mask.some(v=>v>0))return;$('mode').value='autoEnhance';applyEnhancementPreset();showMask=false;showIdentity=false;showBefore=false;compare=true;$('compareRange').value=50;$('compareControls').hidden=false;for(const id of ['maskView','identityView'])$(id).setAttribute('aria-pressed','false');$('compare').setAttribute('aria-pressed','true');autoMaskSource=original;autoMaskSnapshot=mask.slice();render();$('status').textContent+=' · Автоулучшение завершено'}finally{checks.forEach((e,i)=>e.checked=old[i]);weights.forEach((e,i)=>e.value=values[i]);btn.disabled=false}};
+$('autoEnhance').onclick=async()=>{if(!original||down||$('oneTouch').disabled||$('autoEnhance').disabled)return;if(mask.some(v=>v>0)){if(autoMaskSource===original&&sameAutoMask(mask,autoMaskSnapshot)&&$('mode').value==='autoEnhance'&&identitySource===original&&identityGuard){showBefore=false;compare=true;$('compareControls').hidden=false;$('compare').setAttribute('aria-pressed','true');$('autoEnhance').disabled=true;try{if(await renderAutoEnhancement())$('status').textContent+=' · Автоулучшение пересчитано'}finally{$('autoEnhance').disabled=false}return}$('status').textContent='Сохраните ручную маску в слой или очистите её перед автоулучшением';return}const source=original,btn=$('autoEnhance'),checks=[...document.querySelectorAll('input[name=autoZone]')],old=checks.map(e=>e.checked),weights=checks.map(e=>$('zone_'+e.value)),values=weights.map(e=>e.value);btn.disabled=true;try{checks.forEach(e=>e.checked=true);weights.forEach(e=>e.value=100);const ok=await $('autoZone').onclick({deferRender:true});if(!ok||source!==original||identitySource!==source||!identityGuard||!mask.some(v=>v>0))return;$('mode').value='autoEnhance';applyEnhancementPreset();showMask=false;showIdentity=false;showBefore=false;compare=true;$('compareRange').value=50;$('compareControls').hidden=false;for(const id of ['maskView','identityView'])$(id).setAttribute('aria-pressed','false');$('compare').setAttribute('aria-pressed','true');autoMaskSource=original;autoMaskSnapshot=mask.slice();if(await renderAutoEnhancement())$('status').textContent+=' · Автоулучшение завершено'}finally{checks.forEach((e,i)=>e.checked=old[i]);weights.forEach((e,i)=>e.value=values[i]);btn.disabled=false}};
 function curtainPercent(x,left,width){return Math.max(0,Math.min(100,100*(x-left)/Math.max(1,width)))}
 function drawCurtain(){const x=c.width*Number($('compareRange').value)/100,b=c.getBoundingClientRect(),scale=c.width/Math.max(1,b.width),y=c.height/2;ctx.save();ctx.strokeStyle='#fff';ctx.lineWidth=2*scale;ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,c.height);ctx.stroke();ctx.fillStyle='#c5a36a';ctx.beginPath();ctx.arc(x,y,15*scale,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#171717';ctx.beginPath();ctx.moveTo(x-7*scale,y);ctx.lineTo(x+7*scale,y);ctx.stroke();ctx.restore()}
 let curtainPointer=null;
@@ -418,16 +418,16 @@ for(const type of ['pointerdown','pointermove','pointerup','pointercancel'])docu
 
 let enhanceFace=null;
 function underEyeWeight(x,y,areas=zones.eyes){let best=0;for(const [cx,cy,rx,ry] of areas)best=Math.max(best,1-Math.hypot((x-cx)/rx,(y-cy)/ry));return best}
-$('autoCircles').onchange=render;
+$('autoCircles').onchange=scheduleRender;
 
 function spotCorrection(d,w,h,p){const x=p%w,y=Math.floor(p/w),r=Math.max(2,Math.min(5,Math.round(Math.min(w,h)/400)));if(x<r||y<r||x>=w-r||y>=h-r)return 0;const lum=(a,b)=>{const i=(b*w+a)*4;return .299*d[i]+.587*d[i+1]+.114*d[i+2]};const center=lum(x,y),ring=[[r,0],[-r,0],[0,r],[0,-r],[r,r],[-r,r],[r,-r],[-r,-r]].map(([a,b])=>lum(x+a,y+b));const mean=ring.reduce((a,b)=>a+b,0)/8,delta=mean-center;if(Math.max(...ring)-Math.min(...ring)>12||Math.abs(delta)<8||Math.abs(delta)>45)return 0;return Math.max(-8,Math.min(8,delta*.35))}
-$('autoBlemish').onchange=render;
+$('autoBlemish').onchange=scheduleRender;
 
 function rednessCorrection(d,w,h,p){const x=p%w,y=Math.floor(p/w),r=Math.max(2,Math.min(8,Math.round(Math.min(w,h)/300)));if(x<r||y<r||x>=w-r||y>=h-r)return 0;const chroma=(a,b)=>{const i=(b*w+a)*4;return d[i]-d[i+1]};const ring=[[r,0],[-r,0],[0,r],[0,-r],[r,r],[-r,r],[r,-r],[-r,-r]].map(([a,b])=>chroma(x+a,y+b));if(Math.max(...ring)-Math.min(...ring)>15)return 0;const excess=chroma(x,y)-ring.reduce((a,b)=>a+b,0)/8;return Math.max(0,Math.min(8,(excess-5)*.4))}
-$('autoRedness').onchange=render;
+$('autoRedness').onchange=scheduleRender;
 
 function darkDetail(d,w,h,p){const x=p%w,y=Math.floor(p/w),r=Math.max(2,Math.min(5,Math.round(Math.min(w,h)/400)));if(x<r||y<r||x>=w-r||y>=h-r)return false;const lum=(a,b)=>{const i=(b*w+a)*4;return .299*d[i]+.587*d[i+1]+.114*d[i+2]};const center=lum(x,y),ring=[[r,0],[-r,0],[0,r],[0,-r],[r,r],[-r,r],[r,-r],[-r,-r]].map(([a,b])=>lum(x+a,y+b));return Math.min(...ring)-center>=14&&Math.max(...ring)-Math.min(...ring)<=18}
-$('protectDetails').onchange=render;
+$('protectDetails').onchange=scheduleRender;
 function pigmentDetail(d,w,h,p){
  const x=p%w,y=Math.floor(p/w),r=Math.max(2,Math.min(5,Math.round(Math.min(w,h)/400)));
  if(x<r||y<r||x>=w-r||y>=h-r||d[p*4+3]!==255)return false;
@@ -439,7 +439,7 @@ function pigmentDetail(d,w,h,p){
  const i=p*4,da=d[i]-d[i+1]-a.reduce((s,v)=>s+v,0)/8,db=d[i+2]-d[i+1]-b.reduce((s,v)=>s+v,0)/8;
  return Math.hypot(da,db)>=12;
 }
-$('pigmentLock').onchange=render;
+$('pigmentLock').onchange=scheduleRender;
 
 function refreshCurtain(){if(!compare||!original||!after)return;const split=Math.max(0,Math.min(c.width,Math.round(c.width*Number($('compareRange').value)/100)));if(split>0)ctx.putImageData(original,0,0,0,0,split,c.height);if(split<c.width)ctx.putImageData(after,0,0,split,0,c.width-split,c.height);drawCurtain()}
 const runEnhancement=$('autoEnhance').onclick;$('autoEnhance').onclick=async()=>{if($('autoEnhance').disabled)return;const progress=$('autoProgress');if(!original){progress.textContent='Сначала откройте фотографию';return}progress.textContent='Распознавание лица и подготовка ретуши…';await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));try{await runEnhancement();progress.textContent=$('status').textContent||'Обработка не завершена'}catch(e){progress.textContent='Ошибка автоулучшения: '+(e.message||'неизвестная ошибка')}};
@@ -453,7 +453,7 @@ $('enhancementPreset').onchange=()=>{if(original&&$('mode').value==='autoEnhance
 
 function normalizedEnhanceWeight(value){const n=Number(value);return Number.isFinite(n)?Math.max(0,Math.min(1,n/100)):1}
 function enhanceWeight(key){return normalizedEnhanceWeight($('enhance_'+key).value)}
-for(const key of ['wrinkle','tone','shine','eyes','spots','redness'])$('enhance_'+key).onchange=render;
+for(const key of ['wrinkle','tone','shine','eyes','spots','redness'])$('enhance_'+key).onchange=scheduleRender;
 
 const enhancementSettingsKey='unique-retouch-enhancement-v1';
 const enhancementRanges=['enhance_wrinkle','enhance_tone','enhance_shine','enhance_eyes','enhance_spots','enhance_redness'];
@@ -492,39 +492,59 @@ $('offlineTest').onclick=async()=>{const button=$('offlineTest'),status=$('offli
 let pixelJob=null,pixelWorkerFailed=false;
 function interactivePixelConfig(){
  if(!original||!mask||!Number($('strength').value))return null;
- const n=original.width*original.height,memory=Number(navigator.deviceMemory)||4,limit=memory<=2?2000000:memory<=4?6000000:12000000;
+ const n=original.width*original.height,memory=Number(navigator.deviceMemory)||4,mode=$('mode').value;
+ const limit=mode==='frequency'?(memory<=2?1000000:memory<=4?4000000:8000000):(memory<=2?2000000:memory<=4?6000000:12000000);
  if(n<1000000||n>limit||!mask.some(v=>v>0))return null;
- const mode=$('mode').value;if(!['wrinkle','dodge','burn','shine'].includes(mode)||mode==='wrinkle'&&!$('adaptiveWrinkle').checked)return null;
- return {mode,strength:Number($('strength').value),texture:Number($('texture').value),tone:Number($('tone').value),textureLock:$('textureLock').checked,naturalLock:$('naturalLock').checked,protectDetails:$('protectDetails').checked,pigmentLock:$('pigmentLock').checked};
+ if(!['wrinkle','dodge','burn','shine','frequency','autoEnhance'].includes(mode)||mode==='wrinkle'&&!$('adaptiveWrinkle').checked)return null;
+ const cfg={mode,strength:Number($('strength').value),texture:Number($('texture').value),tone:Number($('tone').value),textureLock:$('textureLock').checked,naturalLock:$('naturalLock').checked,protectDetails:$('protectDetails').checked,pigmentLock:$('pigmentLock').checked};
+ if(mode==='frequency'){cfg.radius=frequencyRadius(original.width,original.height,Number($('frequencyScale').value));cfg.frequencyWrinkles=$('frequencyWrinkles').checked}
+ if(mode==='autoEnhance'){
+  cfg.weights=Object.fromEntries(['wrinkle','tone','shine','eyes','spots','redness'].map(k=>[k,enhanceWeight(k)]));
+  cfg.spots=$('autoBlemish').checked;cfg.redness=$('autoRedness').checked;
+  cfg.face=$('autoCircles').checked&&enhanceFace?.source===original?{frame:{...enhanceFace.frame},eyeAreas:enhanceFace.eyeAreas.map(a=>a.slice())}:null;
+ }
+ return cfg;
 }
 function activeIdentityGuard(){return identitySource===original?identityGuard:null}
 function pixelJobCurrent(job,config){return job.source===original&&job.guard===activeIdentityGuard()&&JSON.stringify(job.config)===JSON.stringify(config)&&equalPixels(job.snapshot,mask)}
-function cancelPixelJob(){const job=pixelJob;pixelJob=null;if(!job)return;clearTimeout(job.timer);job.worker.terminate()}
-function failPixelJob(job){if(pixelJob!==job)return;const source=job.source;cancelPixelJob();pixelWorkerFailed=true;if(source===original){render();$('status').textContent+=' · фоновая ретушь недоступна'}}
+function cancelPixelJob(){const job=pixelJob;pixelJob=null;if(!job)return;clearTimeout(job.timer);job.worker.terminate();job.resolve?.(false)}
+function failPixelJob(job){if(pixelJob!==job)return;const source=job.source,resolve=job.resolve;job.resolve=null;cancelPixelJob();pixelWorkerFailed=true;let ok=false;if(source===original){ok=render()===true;$('status').textContent+=' · фоновая ретушь недоступна'}resolve?.(ok);return ok}
+function validPixelResult(r,config,n){
+ const valid=(data,count)=>data instanceof Float32Array&&data.length===count;
+ const needsTone=config.mode==='autoEnhance'||(['wrinkle','frequency'].includes(config.mode)&&config.tone);
+ return r?.type==='pixels'&&r.active instanceof Uint8ClampedArray&&r.active.length===n*4&&(needsTone?valid(r.tone,n):r.tone===undefined)&&(config.mode==='autoEnhance'&&config.face?valid(r.base,n):r.base===undefined)&&(r.frequency===undefined||config.mode==='frequency'&&valid(r.frequency,n*3));
+}
 function renderPixelsInteractive(config){
- if(pixelJob&&pixelJobCurrent(pixelJob,config))return;
+ if(pixelJob&&pixelJobCurrent(pixelJob,config))return pixelJob.promise;
  cancelPixelJob();cancelFilterJob();
  const source=original,guard=activeIdentityGuard();let job;
  try{
   const snapshot=mask.slice(),allowed=snapshot.slice();
   if(guard)for(let p=0;p<allowed.length;p++)if(allowed[p]>0&&guard(p%source.width,Math.floor(p/source.width)))allowed[p]=0;
-  const worker=new Worker('./filter-worker.js');job={worker,source,guard,config,snapshot,timer:null};pixelJob=job;
+  const worker=new Worker('./filter-worker.js');job={worker,source,guard,config,snapshot,timer:null};job.promise=new Promise(resolve=>job.resolve=resolve);pixelJob=job;
   worker.onmessage=e=>{
    if(pixelJob!==job)return;
    if(!pixelJobCurrent(job,interactivePixelConfig())){cancelPixelJob();if(original===source&&!down)renderInteractive();return}
    const r=e.data,n=source.width*source.height;
-   if(r?.type!=='pixels'||!(r.active instanceof Uint8ClampedArray)||r.active.length!==n*4||((config.mode==='wrinkle'&&config.tone||r.tone!==undefined)&&(!(r.tone instanceof Float32Array)||r.tone.length!==n))){failPixelJob(job);return}
-   cancelPixelJob();
+   if(!validPixelResult(r,config,n)){failPixelJob(job);return}
+   const resolve=job.resolve;job.resolve=null;cancelPixelJob();let ok=false;
    if(!down||!deferStrokeRender(source.width,source.height)){
-    if(render({preparedActive:r.active})!==true){pixelWorkerFailed=true;render();$('status').textContent+=' · фоновая ретушь отклонена'}else if(r.tone&&!tone)tone=r.tone;
+    ok=render({preparedActive:r.active})===true;
+    if(!ok){pixelWorkerFailed=true;ok=render()===true;$('status').textContent+=' · фоновая ретушь отклонена'}
+    else{if(r.tone&&!tone)tone=r.tone;if(r.base&&!base)base=r.base;if(r.frequency&&(!rgbFrequencyLow||rgbFrequencyRadius!==config.radius||rgbFrequencySource!==source)){rgbFrequencyLow=r.frequency;rgbFrequencyRadius=config.radius;rgbFrequencySource=source}}
    }
+   resolve(ok);
   };
   worker.onerror=()=>failPixelJob(job);worker.onmessageerror=()=>failPixelJob(job);job.timer=setTimeout(()=>failPixelJob(job),45000);
-  const pixels=new Uint8ClampedArray(source.data),toneCopy=config.mode==='wrinkle'&&config.tone&&tone?tone.slice():null,transfer=[pixels.buffer,allowed.buffer];if(toneCopy)transfer.push(toneCopy.buffer);
-  worker.postMessage({kind:'pixels',pixels,width:source.width,height:source.height,allowed,config,tone:toneCopy},transfer);
-  queueAutosave();$('status').textContent='Локальная ретушь в фоне…';
- }catch(e){if(job)failPixelJob(job);else{pixelWorkerFailed=true;render()}}
+  const pixels=new Uint8ClampedArray(source.data),toneCopy=(config.mode==='autoEnhance'||(['wrinkle','frequency'].includes(config.mode)&&config.tone))&&tone?tone.slice():null,baseCopy=config.mode==='autoEnhance'&&config.face&&base?base.slice():null;
+  const frequencyCopy=config.mode==='frequency'&&config.texture<100&&rgbFrequencySource===source&&rgbFrequencyRadius===config.radius&&rgbFrequencyLow?rgbFrequencyLow.slice():null;
+  const transfer=[pixels.buffer,allowed.buffer];for(const buffer of [toneCopy,baseCopy,frequencyCopy])if(buffer)transfer.push(buffer.buffer);
+  worker.postMessage({kind:'pixels',pixels,width:source.width,height:source.height,allowed,config,tone:toneCopy,base:baseCopy,frequency:frequencyCopy},transfer);
+  queueAutosave();$('status').textContent='Локальная ретушь в фоне…';return job.promise;
+ }catch(e){if(job){failPixelJob(job);return job.promise}else{pixelWorkerFailed=true;return render()}}
 }
+function renderAutoEnhancement(){const cfg=!pixelWorkerFailed&&typeof Worker==='function'?interactivePixelConfig():null;return cfg?.mode==='autoEnhance'?renderPixelsInteractive(cfg):render()}
+
 
 // A single short-lived worker prepares immutable source-dependent buffers.
 let filterJob=null,filterWorkerFailed=false;
