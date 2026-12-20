@@ -13,7 +13,7 @@ const w=31,h=31,cx=15,cy=15;
 function fixture(test){const d=new Uint8ClampedArray(w*h*4);for(let y=0;y<h;y++)for(let x=0;x<w;x++){const a=test(x-cx,y-cy)?110:150,i=(y*w+x)*4;d.set([a,a,a,255],i)}return d}
 const context=vm.createContext({});
 const run=code=>vm.runInContext(code,context);
-run(['wrinkleContrast','wrinkleConfidence','wrinkleScore','adaptiveWrinkleWeight','directionalWrinkleLift','retouchEdgeWeight','textureRetention','darkDetail','enhancementDelta'].map(fn).join('\n'));
+run(['wrinkleContrast','wrinkleConfidence','wrinkleScore','adaptiveWrinkleWeight','directionalWrinkleLift','directionalToneTarget','reconstructedWrinkleLift','retouchEdgeWeight','textureRetention','darkDetail','enhancementDelta'].map(fn).join('\n'));
 const score=d=>{context.d=d;return run('wrinkleScore(d,31,31,15,15)')};
 const tests=[];
 function test(name,check){check();tests.push(name);console.log('PASS',name)}
@@ -29,7 +29,7 @@ test('frame edge cannot produce an out-of-bounds line score',()=>{context.d=fixt
 test('compact dark detail retained while straight line can be treated',()=>{context.d=fixture((x,y)=>x===0&&y===0);assert.equal(run('darkDetail(d,31,31,480)'),true);context.d=fixture((x,y)=>y===0);assert.equal(run('darkDetail(d,31,31,480)'),false)});
 test('edge attenuation monotonic, never grows mask, preserves strong interior',()=>{let prev=0;for(let i=0;i<=100;i++){const a=i/100,v=run('retouchEdgeWeight('+a+')');assert.ok(v>=prev-1e-10&&v<=a+1e-10);if(a>=.25)assert.equal(v,a);prev=v}assert.equal(run('retouchEdgeWeight(0)'),0);assert.ok(run('retouchEdgeWeight(.05)')<.025)});
 test('directional lift is bounded, nonnegative, monotonic',()=>{let prev=0;for(let i=0;i<=100;i++){const v=run('directionalWrinkleLift('+i/100+')');assert.ok(v>=prev&&v<=24);prev=v}assert.equal(run('directionalWrinkleLift(NaN)'),0)});
-test('auto enhancement wrinkle term follows directional score, preserves zero weight',()=>{run('function naturalLimit(v){return v}');const weights='{wrinkle:1,tone:0,shine:0}';assert.ok(run('enhancementDelta(0,1,21,1,150,null,31,31,480,'+weights+')')>10);assert.equal(run('enhancementDelta(0,0,0,1,150,null,31,31,480,'+weights+')'),0);assert.equal(run('enhancementDelta(0,1,21,1,150,null,31,31,480,{wrinkle:0,tone:0,shine:0})'),0)});
+test('auto enhancement wrinkle term follows directional score, preserves zero weight',()=>{context.d=fixture((x,y)=>y===0);run('function naturalLimit(v){return v}');const weights='{wrinkle:1,tone:0,shine:0}';assert.ok(run('enhancementDelta(0,1,21,1,150,d,31,31,480,'+weights+')')>10);assert.equal(run('enhancementDelta(0,0,0,1,150,null,31,31,480,'+weights+')'),0);assert.equal(run('enhancementDelta(0,1,21,1,150,null,31,31,480,{wrinkle:0,tone:0,shine:0})'),0)});
 function shade(value){const d=new Uint8ClampedArray(w*h*4);for(let y=0;y<h;y++)for(let x=0;x<w;x++){const a=value(x-cx,y-cy);d.set([a,a,a,255],(y*w+x)*4)}return d}
 function contrast(d){context.d=d;return run('wrinkleContrast(d,31,31,15,15)')}
 test('monotonic lighting and step shadow do not imitate a dark groove',()=>{
@@ -93,5 +93,20 @@ test('multi-scale detection rejects repeated texture despite a lighting gradient
 });
 test('zero or invalid depth never brightens a pixel',()=>{
  for(const d of ['0','-1','NaN','Infinity'])assert.equal(run('directionalWrinkleLift(1,'+d+')'),0);
+});
+test('dominant groove geometry tracks normal direction and persistent scale',()=>{
+ for(const [f,nx,ny] of [[(x,y)=>y===0,0,1],[(x,y)=>x===0,1,0],[(x,y)=>x===y,1,-1],[(x,y)=>x===-y,1,1]]){
+ context.d=fixture(f);const g=run('(()=>{const g={};const value=wrinkleContrast(d,31,31,15,15,g);return [value,g.normalX,g.normalY,g.radius,g.contrast]})()');
+ assert.ok(g[0]>0);assert.equal(g[1],nx);assert.equal(g[2],ny);assert.ok(g[3]>=2&&g[3]<=4);assert.equal(g[0],g[4]);
+ }
+ context.d=fixture(()=>false);const flat=run('(()=>{const g={};wrinkleContrast(d,31,31,15,15,g);return g.radius})()');assert.equal(flat,0);
+});
+test('directional tone target uses bilateral original skin and rejects invalid geometry',()=>{
+ context.d=shade((x,y)=>150-(y===0?20:0));
+ const target=run('(()=>{const g={};wrinkleContrast(d,31,31,15,15,g);return directionalToneTarget(d,31,31,480,g)})()');assert.ok(target>=19&&target<=20.000001);
+ context.d=shade((x,y)=>150+2*y);assert.equal(run('directionalToneTarget(d,31,31,480,{normalX:0,normalY:1,radius:2,contrast:20})'),0);
+ assert.equal(run('directionalToneTarget(d,31,31,0,{normalX:0,normalY:1,radius:2,contrast:20})'),0);
+ assert.equal(run('directionalToneTarget(d,31,31,480,{normalX:0,normalY:0,radius:2,contrast:20})'),0);
+ context.d=shade((x,y)=>150-(y===0?80:0));assert.equal(run('directionalToneTarget(d,31,31,480,{normalX:0,normalY:1,radius:2,contrast:80})'),24);
 });
 console.log(tests.length+' checks passed');

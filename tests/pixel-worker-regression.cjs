@@ -3,7 +3,7 @@ const {Worker:Thread}=require('node:worker_threads');
 const root=require('node:path').join(__dirname,'..'),app=fs.readFileSync(root+'/app.js','utf8'),worker=fs.readFileSync(root+'/filter-worker.js','utf8');
 function fn(name,source=app){const i=source.indexOf('function '+name+'(');assert.ok(i>=0,name);const e=source.indexOf('\n',i);return source.slice(i,source.slice(i,e).endsWith('}')?e:source.indexOf('\n}',i)+2)}
 let n=0;async function test(name,check){await check();n++;console.log('PASS',name)}
-const helpers=['localExposure','wrinkleContrast','wrinkleConfidence','adaptiveWrinkleWeight','directionalWrinkleLift','retouchEdgeWeight','textureRetention','naturalBounds','darkDetail','pigmentDetail','enhancementDelta','underEyeWeight','frameCoordinates','spotCorrection','rednessCorrection','frequencyChannelDelta','frequencyNaturalTexture','frequencySelectiveWeight','frequencyTextureWeight','applyFrequencyPixel','healSample','retouchBufferNeeds'];
+const helpers=['localExposure','wrinkleContrast','wrinkleConfidence','adaptiveWrinkleWeight','directionalWrinkleLift','directionalToneTarget','reconstructedWrinkleLift','retouchEdgeWeight','textureRetention','naturalBounds','darkDetail','pigmentDetail','enhancementDelta','underEyeWeight','frameCoordinates','spotCorrection','rednessCorrection','frequencyChannelDelta','frequencyNaturalTexture','frequencySelectiveWeight','frequencyTextureWeight','applyFrequencyPixel','healSample','retouchBufferNeeds'];
 function reference(pixels,w,h,mask,config,guard,layers=[]){
  const controls={};for(const [k,v] of Object.entries(config))controls[k]={value:String(v),checked:v===true,setAttribute(){}};
  controls.adaptiveWrinkle={checked:config.adaptive!==false};controls.radius={value:config.mode==='heal'?config.radius:12};controls.frequencyScale={value:100};controls.autoCircles={checked:!!config.face};controls.autoBlemish={checked:!!config.spots};controls.autoRedness={checked:!!config.redness};
@@ -322,6 +322,12 @@ function reply(f,w=f.created.at(-1),data=new Uint8ClampedArray(f.ctx.original.da
  assert.ok(c.directionalWrinkleLift(.5,12)>9);
  assert.ok(c.directionalWrinkleLift(1,100)<24);
  assert.ok(c.directionalWrinkleLift(1,20)>c.directionalWrinkleLift(.5,12));
+ });
+ await test('visible correction measures only masked RGB changes',()=>{
+ const c=vm.createContext({});vm.runInContext(fn('measureVisibleDelta'),c);
+ const before=[100,100,100,255,100,100,100,255,100,100,100,255,100,100,100,255],after=[103,100,100,255,100,108,100,255,200,100,100,255,100,100,100,0];
+ const v=c.measureVisibleDelta(before,after,[1,.5,0,1]);assert.equal(v.changed,2);assert.equal(v.meanDelta,5.5);assert.equal(v.peakDelta,8);assert.equal(v.visiblePixels,1);
+ const z=c.measureVisibleDelta(before,after,[0,0,0,0]);assert.equal(z.changed,0);assert.equal(z.meanDelta,0);assert.equal(z.peakDelta,0);assert.equal(z.visiblePixels,0);
  });
  console.log(n+' checks passed');
 })().catch(e=>{console.error(e);process.exitCode=1});
