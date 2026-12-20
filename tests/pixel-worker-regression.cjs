@@ -276,5 +276,15 @@ function reply(f,w=f.created.at(-1),data=new Uint8ClampedArray(f.ctx.original.da
   assert.equal(indices.length,2048);assert.equal(new Set(indices).size,2048);
   assert.ok(indices[0]<5&&indices.at(-1)>9994);
  });
+ await test('adaptive automatic strength is bounded and responds to score distribution',()=>{
+ const c=vm.createContext({});vm.runInContext(fn('adaptiveAutoStrength'),c);
+ assert.equal(c.adaptiveAutoStrength([]),0);
+ assert.equal(c.adaptiveAutoStrength([0,-1,NaN,Infinity]),0);
+ assert.equal(c.adaptiveAutoStrength([.1]),24);
+ assert.equal(c.adaptiveAutoStrength([.5]),43);
+ assert.equal(c.adaptiveAutoStrength([1,2]),60);
+ assert.ok(c.adaptiveAutoStrength([.1,.9])>c.adaptiveAutoStrength([.1]));
+ assert.ok(c.adaptiveAutoStrength([.1,.9])<c.adaptiveAutoStrength([.9]));
+ });
  console.log(n+' checks passed');
 })().catch(e=>{console.error(e);process.exitCode=1});
