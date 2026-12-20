@@ -88,32 +88,89 @@ function pigmentDetail(d,w,h,p){
  return Math.hypot(da,db)>=12;
 }
 
-function workerRetouchPixels(pixels,w,h,allowed,cfg,tone){
- const active=new Uint8ClampedArray(pixels),wrinkle=cfg.mode==='wrinkle';
- if(wrinkle&&cfg.tone&&!tone)tone=buildTone(pixels,w,h);
+function enhancementDelta(tone,score,depth,texture,peak,d,w,h,p,weights){const wrinkle=directionalWrinkleLift(score,depth)*texture*.7*weights.wrinkle,even=tone*.45*weights.tone,shine=-Math.max(0,peak-205)*.08*weights.shine;return naturalLimit(wrinkle+even+shine,d,w,h,p)}
+
+function underEyeWeight(x,y,areas=zones.eyes){let best=0;for(const [cx,cy,rx,ry] of areas)best=Math.max(best,1-Math.hypot((x-cx)/rx,(y-cy)/ry));return best}
+
+function frameCoordinates(f,x,y){const dx=x-f.ox,dy=y-f.oy;return [(dx*f.ux+dy*f.uy-f.minU)/f.width,(dx*f.vx+dy*f.vy-f.minV)/f.height]}
+
+function spotCorrection(d,w,h,p){const x=p%w,y=Math.floor(p/w),r=Math.max(2,Math.min(5,Math.round(Math.min(w,h)/400)));if(x<r||y<r||x>=w-r||y>=h-r)return 0;const lum=(a,b)=>{const i=(b*w+a)*4;return .299*d[i]+.587*d[i+1]+.114*d[i+2]};const center=lum(x,y),ring=[[r,0],[-r,0],[0,r],[0,-r],[r,r],[-r,r],[r,-r],[-r,-r]].map(([a,b])=>lum(x+a,y+b));const mean=ring.reduce((a,b)=>a+b,0)/8,delta=mean-center;if(Math.max(...ring)-Math.min(...ring)>12||Math.abs(delta)<8||Math.abs(delta)>45)return 0;return Math.max(-8,Math.min(8,delta*.35))}
+
+function rednessCorrection(d,w,h,p){const x=p%w,y=Math.floor(p/w),r=Math.max(2,Math.min(8,Math.round(Math.min(w,h)/300)));if(x<r||y<r||x>=w-r||y>=h-r)return 0;const chroma=(a,b)=>{const i=(b*w+a)*4;return d[i]-d[i+1]};const ring=[[r,0],[-r,0],[0,r],[0,-r],[r,r],[-r,r],[r,-r],[-r,-r]].map(([a,b])=>chroma(x+a,y+b));if(Math.max(...ring)-Math.min(...ring)>15)return 0;const excess=chroma(x,y)-ring.reduce((a,b)=>a+b,0)/8;return Math.max(0,Math.min(8,(excess-5)*.4))}
+
+function frequencyChannelDelta(value,low,tone,texture){return tone-(value-low)*(1-Math.max(0,Math.min(1,texture)))}
+
+function frequencyNaturalTexture(texture,enabled){return enabled?Math.max(.5,texture):texture}
+
+function frequencySelectiveWeight(texture,retention,score){return frequencyTextureWeight(texture,retention*Math.max(0,Math.min(1,score)))}
+
+function frequencyTextureWeight(texture,retention){const t=Math.max(0,Math.min(1,texture)),r=Math.max(0,Math.min(1,retention));return 1-(1-t)*r}
+
+function applyFrequencyPixel(src,dst,p,low,tone,texture,alpha,preserveColor,natural){
+ const i=p*4,j=p*3;const limit=v=>natural?Math.max(-18,Math.min(18,v)):v;
+ const r=low?frequencyChannelDelta(src[i],low[j],tone,texture):tone;
+ const g=low?frequencyChannelDelta(src[i+1],low[j+1],tone,texture):tone;
+ const b=low?frequencyChannelDelta(src[i+2],low[j+2],tone,texture):tone;
+ if(preserveColor){
+  // A shared integer delta preserves channel differences even near clipping.
+  const shift=Math.round(alpha*limit(.299*r+.587*g+.114*b));
+  const delta=Math.max(-Math.min(src[i],src[i+1],src[i+2]),Math.min(shift,255-Math.max(src[i],src[i+1],src[i+2])));
+  dst[i]=src[i]+delta;dst[i+1]=src[i+1]+delta;dst[i+2]=src[i+2]+delta;
+ }else{dst[i]=src[i]+alpha*limit(r);dst[i+1]=src[i+1]+alpha*limit(g);dst[i+2]=src[i+2]+alpha*limit(b)}
+}
+function naturalLimit(raw,d,w,h,p){const bounds=naturalBounds(d,w,h,p);return Math.max(bounds[0],Math.min(raw,bounds[1]))}
+function workerRetouchPixels(pixels,w,h,allowed,cfg,tone,base,frequency){
+ const active=new Uint8ClampedArray(pixels),wrinkle=cfg.mode==='wrinkle',auto=cfg.mode==='autoEnhance',freq=cfg.mode==='frequency';
+ if((auto||((wrinkle||freq)&&cfg.tone))&&!tone)tone=buildTone(pixels,w,h);
+ if(auto&&cfg.face&&!base)base=buildCorrection(pixels,w,h);
  for(let p=0;p<allowed.length;p++){
   if(!(allowed[p]>0)||!cfg.strength)continue;
   const i=p*4,r=pixels[i],g=pixels[i+1],b=pixels[i+2];let raw;
-  if(wrinkle){
-   if(cfg.pigmentLock&&pigmentDetail(pixels,w,h,p))continue;
+  if((wrinkle||auto||freq)&&cfg.pigmentLock&&pigmentDetail(pixels,w,h,p))continue;
+  if(freq){
+   if(cfg.protectDetails&&darkDetail(pixels,w,h,p))continue;
+   const alpha=retouchEdgeWeight(allowed[p])*cfg.strength/100;if(!alpha)continue;
+   const score=cfg.frequencyWrinkles?wrinkleConfidence(Math.fround(wrinkleContrast(pixels,w,h,p%w,Math.floor(p/w)))):1;
+   const texture=frequencyNaturalTexture(frequencySelectiveWeight(cfg.texture/100,cfg.textureLock?textureRetention(pixels,w,h,p):1,score),cfg.naturalLock);
+   const toneDelta=(cfg.tone?tone[p]:0)*cfg.tone/100;
+   if(texture===1&&!toneDelta)continue;if(texture!==1&&!frequency)frequency=buildRgbFrequencyLow(pixels,w,h,cfg.radius);
+   applyFrequencyPixel(pixels,active,p,texture===1?null:frequency,toneDelta,texture,alpha,cfg.pigmentLock,cfg.naturalLock);continue;
+  }
+  if(wrinkle||auto){
    const depth=Math.fround(wrinkleContrast(pixels,w,h,p%w,Math.floor(p/w))),score=wrinkleConfidence(depth);
-   raw=directionalWrinkleLift(score,depth)*(1-cfg.texture/200)+(cfg.tone?tone[p]:0)*cfg.tone/100*score;
-   if(cfg.textureLock)raw*=textureRetention(pixels,w,h,p);
-   if(cfg.naturalLock){const bounds=naturalBounds(pixels,w,h,p);raw=Math.max(bounds[0],Math.min(raw,bounds[1]))}
+   if(wrinkle){
+    raw=directionalWrinkleLift(score,depth)*(1-cfg.texture/200)+(cfg.tone?tone[p]:0)*cfg.tone/100*score;
+    if(cfg.textureLock)raw*=textureRetention(pixels,w,h,p);
+    if(cfg.naturalLock)raw=naturalLimit(raw,pixels,w,h,p);
+   }else{
+    const weights=cfg.weights;
+    raw=enhancementDelta(tone[p],score,depth,textureRetention(pixels,w,h,p),Math.max(r,g,b),pixels,w,h,p,weights);
+    if(cfg.face){const [x,y]=frameCoordinates(cfg.face.frame,p%w,Math.floor(p/w));raw=naturalLimit(raw+weights.eyes*underEyeWeight(x,y,cfg.face.eyeAreas)*Math.min(10,Math.max(0,base[p]*.5+tone[p]*.3)),pixels,w,h,p)}
+    if(cfg.spots)raw=naturalLimit(raw+weights.spots*spotCorrection(pixels,w,h,p)*(1-score),pixels,w,h,p);
+   }
    if(cfg.protectDetails&&darkDetail(pixels,w,h,p))continue;
   }else if(cfg.mode==='shine')raw=-Math.max(0,Math.min(24,(Math.max(r,g,b)-180)*.32));
   else raw=localExposure(r,g,b,cfg.mode==='dodge'?1:-1);
-  const effectiveMask=wrinkle?retouchEdgeWeight(allowed[p]):allowed[p];
+  const effectiveMask=wrinkle||auto?retouchEdgeWeight(allowed[p]):allowed[p];
   const delta=Math.max(-Math.min(r,g,b),Math.min(raw*effectiveMask*cfg.strength/100,255-Math.max(r,g,b)));
   for(let k=0;k<3;k++)active[i+k]+=delta;
+  if(auto&&cfg.redness){const correction=cfg.weights.redness*rednessCorrection(pixels,w,h,p)*effectiveMask*cfg.strength/100;active[i]-=correction;active[i+1]+=correction*.35}
  }
- return {active,tone};
+ return {active,tone,base,frequency};
+}
+function validExtraPixelConfig(cfg){
+ if(cfg.mode==='frequency')return Number.isInteger(cfg.radius)&&cfg.radius>=2&&cfg.radius<=48&&typeof cfg.frequencyWrinkles==='boolean';
+ if(cfg.mode!=='autoEnhance')return true;
+ if(!cfg.weights||!['wrinkle','tone','shine','eyes','spots','redness'].every(k=>Number.isFinite(cfg.weights[k])&&cfg.weights[k]>=0&&cfg.weights[k]<=1)||typeof cfg.spots!=='boolean'||typeof cfg.redness!=='boolean')return false;
+ if(cfg.face===null)return true;
+ const f=cfg.face?.frame,a=cfg.face?.eyeAreas;
+ return !!f&&['ox','oy','ux','uy','vx','vy','minU','minV','width','height'].every(k=>Number.isFinite(f[k]))&&f.width>0&&f.height>0&&Array.isArray(a)&&a.length<=2&&a.every(v=>Array.isArray(v)&&v.length>=4&&v.slice(0,4).every(Number.isFinite)&&v[2]>0&&v[3]>0);
 }
 function processPixelRequest(data){
- const {pixels,width,height,allowed,config,tone}=data,n=width*height;
- if(!Number.isSafeInteger(width)||!Number.isSafeInteger(height)||width<1||height<1||!Number.isSafeInteger(n)||n>12000000||!(pixels instanceof Uint8ClampedArray)||pixels.length!==n*4||!(allowed instanceof Float32Array)||allowed.length!==n||!config||!['wrinkle','dodge','burn','shine'].includes(config.mode)||!['strength','texture','tone'].every(k=>Number.isFinite(config[k])&&config[k]>=0&&config[k]<=100)||!['textureLock','naturalLock','protectDetails','pigmentLock'].every(k=>typeof config[k]==='boolean')||(tone!==null&&(!(tone instanceof Float32Array)||tone.length!==n)))throw Error('Invalid pixel request');
- const out=workerRetouchPixels(pixels,width,height,allowed,config,tone),result={type:'pixels',active:out.active},transfer=[out.active.buffer];
- if(config.mode==='wrinkle'&&config.tone&&out.tone){result.tone=out.tone;transfer.push(out.tone.buffer)}
+ const {pixels,width,height,allowed,config,tone,base=null,frequency=null}=data,n=width*height,valid=(value,length)=>value===null||value instanceof Float32Array&&value.length===length;
+ if(!Number.isSafeInteger(width)||!Number.isSafeInteger(height)||width<1||height<1||!Number.isSafeInteger(n)||n>12000000||!(pixels instanceof Uint8ClampedArray)||pixels.length!==n*4||!(allowed instanceof Float32Array)||allowed.length!==n||!config||!['wrinkle','dodge','burn','shine','frequency','autoEnhance'].includes(config.mode)||!['strength','texture','tone'].every(k=>Number.isFinite(config[k])&&config[k]>=0&&config[k]<=100)||!['textureLock','naturalLock','protectDetails','pigmentLock'].every(k=>typeof config[k]==='boolean')||!validExtraPixelConfig(config)||!valid(tone,n)||!valid(base,n)||!valid(frequency,n*3))throw Error('Invalid pixel request');
+ const out=workerRetouchPixels(pixels,width,height,allowed,config,tone,base,frequency),result={type:'pixels',active:out.active},transfer=[out.active.buffer];
+ for(const key of ['tone','base','frequency'])if(out[key]){result[key]=out[key];transfer.push(out[key].buffer)}
  self.postMessage(result,transfer);
 }
 self.onmessage=({data})=>{

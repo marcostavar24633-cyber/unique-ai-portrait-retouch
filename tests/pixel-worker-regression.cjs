@@ -3,26 +3,26 @@ const {Worker:Thread}=require('node:worker_threads');
 const root=require('node:path').join(__dirname,'..'),app=fs.readFileSync(root+'/app.js','utf8'),worker=fs.readFileSync(root+'/filter-worker.js','utf8');
 function fn(name,source=app){const i=source.indexOf('function '+name+'(');assert.ok(i>=0,name);const e=source.indexOf('\n',i);return source.slice(i,source.slice(i,e).endsWith('}')?e:source.indexOf('\n}',i)+2)}
 let n=0;async function test(name,check){await check();n++;console.log('PASS',name)}
-const helpers=['localExposure','wrinkleContrast','wrinkleConfidence','adaptiveWrinkleWeight','directionalWrinkleLift','retouchEdgeWeight','textureRetention','naturalBounds','darkDetail','pigmentDetail'];
+const helpers=['localExposure','wrinkleContrast','wrinkleConfidence','adaptiveWrinkleWeight','directionalWrinkleLift','retouchEdgeWeight','textureRetention','naturalBounds','darkDetail','pigmentDetail','enhancementDelta','underEyeWeight','frameCoordinates','spotCorrection','rednessCorrection','frequencyChannelDelta','frequencyNaturalTexture','frequencySelectiveWeight','frequencyTextureWeight','applyFrequencyPixel'];
 function reference(pixels,w,h,mask,config,guard,layers=[]){
  const controls={};for(const [k,v] of Object.entries(config))controls[k]={value:String(v),checked:v===true,setAttribute(){}};
- controls.adaptiveWrinkle={checked:true};controls.radius={value:12};
+ controls.adaptiveWrinkle={checked:true};controls.radius={value:12};controls.frequencyScale={value:100};controls.autoCircles={checked:!!config.face};controls.autoBlemish={checked:!!config.spots};controls.autoRedness={checked:!!config.redness};
  const el=k=>controls[k]??(controls[k]={value:'0',checked:false,setAttribute(){}});
  const original={width:w,height:h,data:pixels};
- const ctx=vm.createContext({$:el,original,c:{width:w,height:h},mask,base:null,tone:null,layers,after:null,showBefore:false,compare:false,showMask:false,showIdentity:false,identitySource:original,identityGuard:guard,identityMap:null,enhanceFace:null,ctx:{putImageData(){}},ImageData:class{constructor(data,width,height){Object.assign(this,{data,width,height})}},performance,queueAutosave(){},cancelScheduledRender(){},updateActiveTool(){},recordRenderTime(){},enhanceWeight:()=>1,cachedSkinMetric:(k,p,fn)=>fn(pixels,w,h,p)});
- const names=[...helpers,'retouchBufferNeeds','composeRetouch','auditComposite','buildTone','naturalLimit','cachedWrinkleContrast','cachedWrinkleWeight','render'];
- vm.runInContext('let wrinkleCacheSource=null,wrinkleCache=null;'+names.map(x=>fn(x)).join('\n'),ctx);
+ const ctx=vm.createContext({$:el,original,c:{width:w,height:h},mask,base:null,tone:null,layers,after:null,showBefore:false,compare:false,showMask:false,showIdentity:false,identitySource:original,identityGuard:guard,identityMap:null,enhanceFace:config.face?{source:original,...config.face}:null,ctx:{putImageData(){}},ImageData:class{constructor(data,width,height){Object.assign(this,{data,width,height})}},performance,queueAutosave(){},cancelScheduledRender(){},updateActiveTool(){},recordRenderTime(){},enhanceWeight:k=>config.weights?.[k]??1,cachedSkinMetric:(k,p,fn)=>fn(pixels,w,h,p)});
+ const names=[...helpers,'retouchBufferNeeds','composeRetouch','auditComposite','buildTone','buildCorrection','buildRgbFrequencyLow','getRgbFrequencyLow','frequencyRadius','naturalLimit','cachedWrinkleContrast','cachedWrinkleWeight','render'];
+ vm.runInContext('let wrinkleCacheSource=null,wrinkleCache=null,rgbFrequencySource=null,rgbFrequencyLow=null,rgbFrequencyRadius=0;'+names.map(x=>fn(x)).join('\n'),ctx);
  assert.equal(vm.runInContext('render()',ctx),true,el('status').textContent);return {ctx,el};
 }
 function fake(){
- const fields={mode:{value:'wrinkle'},strength:{value:'60'},texture:{value:'70'},tone:{value:'0'},adaptiveWrinkle:{checked:true},textureLock:{checked:true},naturalLock:{checked:true},protectDetails:{checked:true},pigmentLock:{checked:true},status:{textContent:''}};
+ const fields={mode:{value:'wrinkle'},strength:{value:'60'},texture:{value:'70'},tone:{value:'0'},adaptiveWrinkle:{checked:true},textureLock:{checked:true},naturalLock:{checked:true},protectDetails:{checked:true},pigmentLock:{checked:true},frequencyScale:{value:100},frequencyWrinkles:{checked:true},autoCircles:{checked:true},autoBlemish:{checked:true},autoRedness:{checked:true},status:{textContent:''}};
  const original={width:1000,height:1000,data:new Uint8ClampedArray(4000000)},mask=new Float32Array(1000000);mask[0]=1;mask[1]=.5;
  const created=[],rendered=[],timers=new Map();let seq=0,rerender=0;
  class Worker{constructor(path){this.path=path;this.terminated=0;created.push(this)}postMessage(data,transfer){this.data=data;this.transfer=transfer}terminate(){this.terminated++}}
- const ctx=vm.createContext({original,mask,identitySource:original,identityGuard:(x,y)=>x===0&&y===0,down:false,navigator:{deviceMemory:4},Worker,Float32Array,Uint8ClampedArray,tone:null,$:k=>fields[k],setTimeout:f=>{timers.set(++seq,f);return seq},clearTimeout:id=>timers.delete(id),queueAutosave(){},cancelFilterJob(){},renderInteractive:()=>rerender++});
+ const ctx=vm.createContext({original,mask,identitySource:original,identityGuard:(x,y)=>x===0&&y===0,down:false,navigator:{deviceMemory:4},Worker,Float32Array,Uint8ClampedArray,tone:null,base:null,rgbFrequencySource:null,rgbFrequencyLow:null,rgbFrequencyRadius:0,enhanceFace:null,enhanceWeight:()=>1,$:k=>fields[k],setTimeout:f=>{timers.set(++seq,f);return seq},clearTimeout:id=>timers.delete(id),queueAutosave(){},cancelFilterJob(){},renderInteractive:()=>rerender++});
  ctx.render=options=>{rendered.push(options);return true};
  const run=s=>vm.runInContext(s,ctx);
- run('let pixelJob=null,pixelWorkerFailed=false;'+['interactivePixelConfig','activeIdentityGuard','pixelJobCurrent','cancelPixelJob','failPixelJob','renderPixelsInteractive','equalPixels','deferStrokeRender'].map(x=>fn(x)).join('\n'));
+ run('let pixelJob=null,pixelWorkerFailed=false;'+['interactivePixelConfig','frequencyRadius','activeIdentityGuard','pixelJobCurrent','cancelPixelJob','failPixelJob','validPixelResult','renderPixelsInteractive','equalPixels','deferStrokeRender'].map(x=>fn(x)).join('\n'));
  return {ctx,run,created,rendered,timers,fields,rerenders:()=>rerender};
 }
 function reply(f,w=f.created.at(-1),data=new Uint8ClampedArray(f.ctx.original.data)){w.onmessage({data:{type:'pixels',active:data}})}
@@ -74,7 +74,66 @@ function reply(f,w=f.created.at(-1),data=new Uint8ClampedArray(f.ctx.original.da
   const f=fake();f.fields.tone.value='50';f.ctx.render=o=>{f.rendered.push(o);return !o};f.run('renderPixelsInteractive(interactivePixelConfig())');f.created[0].onmessage({data:{type:'pixels',active:f.ctx.original.data.slice(),tone:new Float32Array(1000000)}});assert.equal(f.rendered.length,2);assert.equal(f.ctx.tone,null);assert.equal(f.run('pixelWorkerFailed'),true);
  });
  await test('unsupported modes and low memory avoid pixel worker',()=>{
-  const f=fake();for(const mode of ['autoEnhance','frequency','clone','heal','circles','blemish']){f.fields.mode.value=mode;assert.equal(f.run('interactivePixelConfig()'),null)}f.fields.mode.value='wrinkle';f.fields.adaptiveWrinkle.checked=false;assert.equal(f.run('interactivePixelConfig()'),null);f.fields.adaptiveWrinkle.checked=true;f.ctx.navigator.deviceMemory=2;f.ctx.original={...f.ctx.original,width:3000};assert.equal(f.run('interactivePixelConfig()'),null);
+  const f=fake();for(const mode of ['clone','heal','circles','blemish']){f.fields.mode.value=mode;assert.equal(f.run('interactivePixelConfig()'),null)}f.fields.mode.value='wrinkle';f.fields.adaptiveWrinkle.checked=false;assert.equal(f.run('interactivePixelConfig()'),null);f.fields.adaptiveWrinkle.checked=true;f.ctx.navigator.deviceMemory=2;f.ctx.original={...f.ctx.original,width:3000};assert.equal(f.run('interactivePixelConfig()'),null);
+ });
+ await test('real worker matches frequency and complex auto enhancement with face geometry and fractional weights',async()=>{
+  const w=57,h=49,pixels=new Uint8ClampedArray(w*h*4),mask=new Float32Array(w*h),guard=(x,y)=>(x===21&&y===21)||x===5;
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){const p=y*w+x,v=170+((x*13+y*7)%41)-(y===21?28:0);pixels.set([Math.min(255,v+((x+y)%11)*3),v,v-9,p%19===0?100:255],p*4);if(x>3&&x<w-4&&y>4&&y<h-5)mask[p]=((x+y)%5+1)/5}
+  const common={strength:72,texture:35,tone:38,textureLock:true,naturalLock:true,protectDetails:true,pigmentLock:true};
+  const face={frame:{ox:0,oy:0,ux:1,uy:0,vx:0,vy:1,minU:0,minV:0,width:w,height:h},eyeAreas:[[.35,.49,.18,.09],[.65,.49,.18,.09]]};
+  const weights={wrinkle:.78,tone:.63,shine:.45,eyes:.87,spots:.56,redness:.92};
+  const configs=[
+   {...common,mode:'frequency',radius:2,frequencyWrinkles:true},
+   {...common,mode:'frequency',radius:2,frequencyWrinkles:false,pigmentLock:false,naturalLock:false},
+   {...common,mode:'frequency',radius:2,frequencyWrinkles:true,texture:100},
+   {...common,mode:'frequency',radius:2,frequencyWrinkles:false,tone:0,textureLock:false},
+   {...common,mode:'autoEnhance',weights,face,spots:true,redness:true},
+   {...common,mode:'autoEnhance',weights,face:null,spots:false,redness:false}
+  ];
+  const thread=new Thread("const {parentPort}=require('node:worker_threads');global.self={postMessage:(v,t)=>parentPort.postMessage(v,t)};"+worker+"\nparentPort.on('message',data=>self.onmessage({data}));",{eval:true});
+  try{for(const cfg of configs){
+   const sync=reference(pixels,w,h,mask,cfg,guard),copy=pixels.slice(),allowed=mask.slice();
+   for(let p=0;p<allowed.length;p++)if(guard(p%w,Math.floor(p/w)))allowed[p]=0;
+   const promise=new Promise((resolve,reject)=>{thread.once('message',resolve);thread.once('error',reject)});
+   thread.postMessage({kind:'pixels',pixels:copy,width:w,height:h,allowed,config:cfg,tone:null},[copy.buffer,allowed.buffer]);
+   const got=await promise;assert.equal(got.type,'pixels',cfg.mode);assert.equal(Buffer.compare(Buffer.from(got.active),Buffer.from(sync.ctx.after.data)),0,JSON.stringify(cfg));
+   if(cfg.mode==='frequency'&&cfg.texture===100)assert.equal(got.frequency,undefined);
+   if(cfg.mode==='autoEnhance'&&cfg.face)assert.equal(Buffer.compare(Buffer.from(got.base.buffer),Buffer.from(sync.ctx.base.buffer)),0);
+   if(got.tone)assert.equal(Buffer.compare(Buffer.from(got.tone.buffer),Buffer.from(sync.ctx.tone.buffer)),0);
+  }}finally{await thread.terminate()}
+ });
+ await test('frequency worker respects stricter memory bound and transfers only matching radius cache',()=>{
+  const f=fake();f.fields.mode.value='frequency';let cfg=f.run('interactivePixelConfig()');assert.equal(cfg.radius,8);
+  f.ctx.rgbFrequencySource=f.ctx.original;f.ctx.rgbFrequencyRadius=cfg.radius;f.ctx.rgbFrequencyLow=new Float32Array(3000000);f.run('renderPixelsInteractive(interactivePixelConfig())');assert.ok(f.created[0].data.frequency);assert.notEqual(f.created[0].data.frequency,f.ctx.rgbFrequencyLow);
+  f.run('cancelPixelJob()');f.fields.frequencyScale.value=200;f.run('renderPixelsInteractive(interactivePixelConfig())');assert.equal(f.created[1].data.frequency,null);
+  f.ctx.original={...f.ctx.original,width:5000};assert.equal(f.run('interactivePixelConfig()'),null);
+ });
+ await test('auto enhancement snapshots geometry, flags and weights; stale geometry rejects response',()=>{
+  const f=fake();f.fields.mode.value='autoEnhance';f.ctx.enhanceFace={source:f.ctx.original,frame:{ox:0,oy:0,ux:1,uy:0,vx:0,vy:1,minU:0,minV:0,width:1000,height:1000},eyeAreas:[[.4,.5,.1,.1]]};
+  f.run('renderPixelsInteractive(interactivePixelConfig())');const job=f.created[0];assert.notEqual(job.data.config.face.frame,f.ctx.enhanceFace.frame);
+  f.ctx.enhanceFace.frame.ox=5;reply(f,job);assert.equal(f.rendered.length,0);assert.equal(f.rerenders(),1);
+ });
+ await test('background promise resolves on verified result, or false on cancellation',async()=>{
+  const f=fake(),first=f.run('renderPixelsInteractive(interactivePixelConfig())');let done=false;first.then(()=>done=true);await Promise.resolve();assert.equal(done,false);reply(f);assert.equal(await first,true);
+  const second=f.run('renderPixelsInteractive(interactivePixelConfig())');f.run('cancelPixelJob()');assert.equal(await second,false);
+ });
+ await test('unexpected cache payload rejected and cannot populate main cache',()=>{
+  const f=fake();f.run('renderPixelsInteractive(interactivePixelConfig())');f.created[0].onmessage({data:{type:'pixels',active:f.ctx.original.data.slice(),base:new Float32Array(1000000)}});assert.deepEqual(f.rendered,[undefined]);assert.equal(f.ctx.base,null);assert.equal(f.run('pixelWorkerFailed'),true);
+ });
+ await test('worker refuses malformed frequency and enhancement geometry',()=>{
+  let reply;const c=vm.createContext({self:{postMessage:r=>reply=r},Uint8ClampedArray,Float32Array});vm.runInContext(worker,c);
+  const cfg={mode:'frequency',strength:60,tone:0,texture:70,textureLock:true,naturalLock:true,protectDetails:true,pigmentLock:true,frequencyWrinkles:false,radius:99};
+  c.self.onmessage({data:{kind:'pixels',pixels:new Uint8ClampedArray(4),allowed:new Float32Array(1),width:1,height:1,tone:null,config:cfg}});assert.equal(reply.type,'error');
+  c.self.onmessage({data:{kind:'pixels',pixels:new Uint8ClampedArray(4),allowed:new Float32Array(1),width:1,height:1,tone:null,config:{...cfg,mode:'autoEnhance',weights:{},face:{}}}});assert.equal(reply.type,'error');
+ });
+ await test('initial auto enhancement skips intermediate full render and awaits audited final result',async()=>{
+  const controls=new Map(),el=k=>{if(!controls.has(k))controls.set(k,{disabled:false,value:'0',textContent:'',setAttribute(){}});return controls.get(k)};
+  const original={},mask=new Float32Array(2),checks=[{value:'forehead',checked:false}],c=vm.createContext({original,mask,down:false,identitySource:null,identityGuard:null,autoMaskSource:null,autoMaskSnapshot:null,showMask:true,showIdentity:true,showBefore:true,compare:false,$:el,document:{querySelectorAll:()=>checks},applyEnhancementPreset(){},sameAutoMask:()=>false});
+  let zoneOptions,resolve;el('autoZone').onclick=async opts=>{zoneOptions=opts;mask[0]=1;c.identitySource=original;c.identityGuard=()=>false;return true};
+  c.renderAutoEnhancement=()=>new Promise(r=>resolve=r);
+  vm.runInContext(app.split('\n').find(l=>l.startsWith("$('autoEnhance').onclick=async()=>")),c);
+  const promise=el('autoEnhance').onclick();await new Promise(r=>setImmediate(r));assert.equal(zoneOptions.deferRender,true);assert.equal(el('autoEnhance').disabled,true);assert.doesNotMatch(el('status').textContent,/завершено/);
+  resolve(true);await promise;assert.equal(el('autoEnhance').disabled,false);assert.equal(checks[0].checked,false);assert.match(el('status').textContent,/Автоулучшение завершено/);
  });
  console.log(n+' checks passed');
 })().catch(e=>{console.error(e);process.exitCode=1});
