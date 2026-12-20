@@ -5,7 +5,7 @@ const source=fs.readFileSync(require('node:path').join(__dirname,'../app.js'),'u
 function fn(name){const start=source.indexOf('function '+name+'(');assert.ok(start>=0,name);const end=source.indexOf('\n',start);return source.slice(start,source.slice(start,end).endsWith('}')?end:source.indexOf('\n}',start)+2)}
 const c=vm.createContext({});
 const run=s=>vm.runInContext(s,c);
-run(['pigmentDetail','frequencyChannelDelta','frequencyNaturalTexture','applyFrequencyPixel','qualityMetrics'].map(fn).join('\n'));
+run(['pigmentDetail','frequencyChannelDelta','frequencyNaturalTexture','applyFrequencyPixel','qualityMetrics','maskedImpact'].map(fn).join('\n'));
 const tests=[];
 function test(name,check){check();tests.push(name);console.log('PASS',name)}
 const w=11,h=11,p=60;
@@ -45,5 +45,10 @@ test('quality reports local contrast ratio only with usable original structure',
  c.a=field((x,y)=>x===0&&y===0?[100,100,100,255]:[150,150,150,255]);c.b=c.a.slice();c.b.set([125,125,125,255],p*4);
  const q=run('qualityMetrics(a,b,11,11)');assert.equal(q.detailSamples,1);assert.ok(Math.abs(q.detailRatio-50)<1e-8);
  c.a=field(()=>[150,150,150,255]);c.b=c.a.slice();c.b.set([151,151,151,255],p*4);assert.equal(run('qualityMetrics(a,b,11,11).detailRatio'),null);
+});
+test('masked impact excludes outside pixels and measures weak and chromatic edits',()=>{
+ c.a=new Uint8ClampedArray([100,100,100,255,100,100,100,255,100,100,100,255]);c.b=c.a.slice();c.m=[1,.5,0];c.b[0]=101;c.b[8]=200;
+ let q=run('maskedImpact(a,b,m)');assert.equal(q.masked,2);assert.equal(q.changed,1);assert.equal(q.meanRGB,1/6);assert.equal(q.weak,true);
+ c.b[0]=130;c.b[1]=70;q=run('maskedImpact(a,b,m)');assert.equal(q.meanRGB,10);assert.equal(q.weak,false);
 });
 console.log(tests.length+' checks passed');
