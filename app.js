@@ -34,9 +34,20 @@ function finish(){if(stroke&&stroke.size)queueAutosave();down=false;last=null;if
 c.onpointerdown=e=>{if(!original||down||panMode||compare||e.pointerType==='touch')return;down=true;stroke=new Map();c.setPointerCapture(e.pointerId);paint(e)};c.onpointermove=paint;c.onpointerup=c.onpointercancel=finish;$('undo').onclick=()=>{if(down||!mask)return;const h=history.pop();if(h){for(const [p,v] of h)mask[p]=v;render()}};$('erase').onclick=()=>{erase=!erase;$('erase').textContent=erase?'Ластик активен':'Ластик';$('erase').setAttribute('aria-pressed',String(erase))};$('maskView').onclick=()=>{showMask=!showMask;$('maskView').setAttribute('aria-pressed',String(showMask));render()};$('strength').oninput=scheduleRender;$('clear').onclick=()=>{if(mask){mask.fill(0);history=[];render()}};$('before').onclick=()=>{if(!original)return;finish();if(compare){compare=false;showBefore=true}else if(showBefore){compare=false;showBefore=false}else{compare=true;showBefore=false}$('compare').setAttribute('aria-pressed',String(compare));$('compareControls').hidden=!compare;render()};$('save').onclick=exportRetouched;
 const zones={forehead:[[.50,.24,.31,.12]],glabella:[[.50,.39,.07,.07]],eyes:[[.30,.53,.13,.045],[.70,.53,.13,.045]],cheeks:[[.26,.65,.14,.12],[.74,.65,.14,.12]],folds:[[.35,.72,.045,.10],[.65,.72,.045,.10]],chin:[[.50,.88,.17,.055]]};
 let autoZoneBusy=false;
+const problemZoneNames={forehead:'Лоб',glabella:'Межбровье',eyes:'Под глазами',cheeks:'Щёки',folds:'Носогубные складки',chin:'Подбородок'};
+function filterProblemCandidates(candidates,w,frame,areas,scoreAt){
+ const report={eligible:candidates.size,detected:0,zones:{}};for(const area of areas)report.zones[area[5]]=0;
+ for(const [p] of candidates){const score=scoreAt(p);if(!Number.isFinite(score)||score<.35){candidates.delete(p);continue}report.detected++;const [u,v]=frameCoordinates(frame,p%w,Math.floor(p/w));let best=null,max=0;for(const [cx,cy,rx,ry,weight,zone] of areas){if(!(rx>0&&ry>0))continue;const q=1-Math.hypot((u-cx)/rx,(v-cy)/ry);if(q>max){best=zone;max=q}}if(best!==null)report.zones[best]++}
+ return report;
+}
+function formatProblemReport(r){return 'Кандидаты морщин: '+r.detected+' из '+r.eligible+' новых безопасных пикселей. '+Object.entries(r.zones).map(([z,n])=>(problemZoneNames[z]||z)+': '+n).join(' · ')+(r.detected?' · Красная маска — предложенные области; уточните кистью.':' · Не подтверждены: слабый контраст или нет новых безопасных пикселей.');}
+function prepareProblemBrush(){if(!['wrinkle','autoEnhance'].includes($('mode').value)||!mask.some(v=>v>0)){$('mode').value='wrinkle';$('adaptiveWrinkle').checked=true;$('naturalLock').checked=true;$('textureLock').checked=true}if(panMode)$('panMode').click();if(erase)$('erase').click();compare=false;showBefore=false;showMask=true;pickClone=false;$('compareControls').hidden=true;$('compare').setAttribute('aria-pressed','false');$('maskView').setAttribute('aria-pressed','true');}
+function compatibleProblemMode(){return !mask.some(v=>v>0)||['wrinkle','autoEnhance'].includes($('mode').value)}
+$('findProblems').onclick=async()=>{if(!original||down||autoZoneBusy||projectLoading||$('autoEnhance').disabled||$('oneTouch').disabled)return;if(!compatibleProblemMode()){$('problemStatus').textContent='Сохраните текущий слой перед поиском морщин.';return}const source=original,button=$('findProblems');button.disabled=true;$('problemStatus').textContent='Распознавание лица и поиск контрастных линий…';try{const ok=await $('autoZone').onclick({problemOnly:true,excludeRetouched:true,deferRender:true});if(source!==original)return;if(ok){prepareProblemBrush();render()}else if($('problemStatus').textContent.startsWith('Распознавание'))$('problemStatus').textContent=$('status').textContent;}finally{button.disabled=false}};
+$('addProblem').onclick=async()=>{if(!original||down||autoZoneBusy||projectLoading||$('autoEnhance').disabled||$('oneTouch').disabled)return;if(!compatibleProblemMode()){$('problemStatus').textContent='Сохраните текущий слой перед добавлением морщин.';return}const source=original,button=$('addProblem');button.disabled=true;try{if(identitySource!==source||!identityGuard)await scanIdentity();if(original!==source||down||projectLoading)return;if(identitySource!==source||!identityGuard){$('problemStatus').textContent='Кисть не включена: защита черт не подтверждена.';return}prepareProblemBrush();render();$('problemStatus').textContent='Добавление вручную: проведите пальцем или мышью по морщине. Ластик исключает область, Отмена отменяет штрих. Защита черт активна.'}finally{button.disabled=false}};
 $('autoZone').onclick=async(options)=>{
  if(!original||down||projectLoading||autoZoneBusy)return false;
- const source=original,selected=Array.from(document.querySelectorAll('input[name=autoZone]:checked'),e=>e.value),weights=Object.fromEntries(selected.map(z=>[z,Number($('zone_'+z).value)/100]));
+ const source=original,selected=options?.problemOnly?Object.keys(zones):Array.from(document.querySelectorAll('input[name=autoZone]:checked'),e=>e.value),weights=Object.fromEntries(selected.map(z=>[z,options?.problemOnly?1:Number($('zone_'+z).value)/100]));
  if(!selected.length){$('status').textContent='Выберите хотя бы одну зону';return false}
  autoZoneBusy=true;$('autoZone').disabled=true;let input;
  try{
@@ -45,14 +56,15 @@ $('autoZone').onclick=async(options)=>{
   if(typeof diagnosticEvent==='function')diagnosticEvent('face-detection',{faces:faces.length});if(faces.length!==1){$('status').textContent='Для авторетуши требуется одно распознанное лицо. Найдено: '+faces.length;return false}
   const points=faces[0].points,b=faces[0].boundingBox,frame=faceLocalFrame(points,c.width,c.height,b);
   const protectedPixel=makeProtection(points,c.width,c.height,b),areas=faceZoneAreas(points,c.width,c.height,frame,selected,weights);
-  identitySource=source;identityMap=null;identityGuard=protectedPixel;enhanceFace={source,frame,eyeAreas:faceZoneAreas(points,c.width,c.height,frame,['eyes'],{eyes:1})};$('identityStatus').textContent='Защита черт активна';
+  identitySource=source;identityMap=null;identityGuard=protectedPixel;enhanceFace={source,frame,areas,eyeAreas:faceZoneAreas(points,c.width,c.height,frame,['eyes'],{eyes:1})};$('identityStatus').textContent='Защита черт активна';
   const upperContour=[127,162,21,54,103,67,109,10,338,297,332,284,251,389,356].map(i=>[points[i].x*c.width,points[i].y*c.height]);
   const foreheadPolygon=[127,162,21,54,103,67,109,10,338,297,332,284,251,389,356,300,293,334,296,336,107,66,105,63,70].map(i=>[points[i].x*c.width,points[i].y*c.height]);
   const skinProfile=sampleSkinProfile(source.data,c.width,c.height,frame,protectedPixel);
   if(!skinProfile){if(typeof diagnosticEvent==='function')diagnosticEvent('mask-rejected',{reason:'skin-profile'});render({skipAutosave:true});$('status').textContent='Не удалось подтвердить оттенок кожи обеих щёк. Уточните область вручную.';return false}
   const candidates=buildZoneCandidates(source.data,c.width,c.height,mask,frame,areas,protectedPixel,skinProfile,upperContour,foreheadPolygon);
   const excluded=options?.excludeRetouched?excludeRetouchedCandidates(candidates,layers):0;if(typeof diagnosticEvent==='function'&&options?.excludeRetouched)diagnosticEvent('auto-overlap',{excluded,remaining:candidates.size});
-  const changes=applyZoneCandidates(mask,candidates,c.width,c.height);if(typeof diagnosticEvent==='function')diagnosticEvent('mask-built',{changed:changes.size,zones:selected});if(!mask.some(v=>v>0)){$('status').textContent='Маска пуста: подходящие безопасные зоны не найдены';return false}
+  if(options?.problemOnly){const report=filterProblemCandidates(candidates,c.width,frame,areas,p=>cachedWrinkleWeight(p));$('problemStatus').textContent=formatProblemReport(report);if(diagnosticActive)diagnosticEvent('problem-zones',report);if(!candidates.size){$('status').textContent='Новые кандидаты морщин не подтверждены. Можно добавить кистью.';return false}}
+   const changes=applyZoneCandidates(mask,candidates,c.width,c.height);if(typeof diagnosticEvent==='function')diagnosticEvent('mask-built',{changed:changes.size,zones:selected});if(!mask.some(v=>v>0)){$('status').textContent='Маска пуста: подходящие безопасные зоны не найдены';return false}
   if(changes.size){history.push(changes);if(history.length>15)history.shift()}
   showBefore=false;showMask=true;$('maskView').setAttribute('aria-pressed','true');if(options?.deferRender){queueAutosave();$('status').textContent='Маска подготовлена · локальная ретушь'}else{render();$('status').textContent+=' · Проверьте приблизительную маску, уточните ластиком.'}return true;
  }catch(e){if(typeof diagnosticEvent==='function')diagnosticEvent('mask-error',{message:String(e.message||'error').slice(0,200)});if(source===original)$('status').textContent='Не удалось построить маску: '+(e.message||'неизвестная ошибка')+'. Повторите попытку.';return false}
@@ -593,9 +605,16 @@ function renderPixelsInteractive(config){
   queueAutosave();$('status').textContent='Локальная ретушь в фоне…';return job.promise;
  }catch(e){if(job){failPixelJob(job);return job.promise}else{pixelWorkerFailed=true;return render()}}
 }
+function zoneResultStats(a,b,mask,w,frame,areas){
+ const stats={};for(const area of areas)stats[area[5]]={masked:0,changed:0};
+ for(let p=0;p<mask.length;p++){if(!(mask[p]>0))continue;const [u,v]=frameCoordinates(frame,p%w,Math.floor(p/w));let best=null,score=0;for(const [cx,cy,rx,ry,weight,zone] of areas){if(!(rx>0&&ry>0))continue;const t=1-Math.hypot((u-cx)/rx,(v-cy)/ry);if(t>score){score=t;best=zone}}if(best===null)continue;const q=stats[best],i=p*4;q.masked++;if(a[i]!==b[i]||a[i+1]!==b[i+1]||a[i+2]!==b[i+2])q.changed++}
+ return stats;
+}
 async function renderAutoEnhancement(){
  const source=original,cfg=!pixelWorkerFailed&&typeof Worker==='function'?interactivePixelConfig():null;
+ $('zoneResult').textContent='Обработка выбранных зон лица…';
  const ok=await (cfg?.mode==='autoEnhance'?renderPixelsInteractive(cfg):render());
+ if(source===original){const face=enhanceFace;if(ok&&after&&face?.source===source&&face.areas){const stats=zoneResultStats(source.data,after.data,mask,c.width,face.frame,face.areas),names={forehead:'Лоб',glabella:'Межбровье',eyes:'Вокруг глаз',cheeks:'Щёки',folds:'Носогубные складки',chin:'Подбородок'};$('zoneResult').textContent=Object.entries(stats).map(([z,q])=>(names[z]||z)+': '+q.changed+' / '+q.masked+' пикс.').join(' · ');if(diagnosticActive)diagnosticEvent('zone-result',stats)}else $('zoneResult').textContent=ok?'Нет данных о зонах':'Обработка не завершена';}
  if(ok&&after&&source===original&&!down&&$('mode').value==='autoEnhance'&&typeof diagnosticActive!=='undefined'&&diagnosticActive){
   const effect={...measureWrinkleEffect(source.data,after.data,mask,c.width,c.height),texture:measureTextureEffect(source.data,after.data,mask,c.width,c.height)};
   const impact=maskedImpact(source.data,after.data,mask);let total=0,effective=0,soft=0,guarded=0;for(let p=0;p<mask.length;p++){const v=mask[p];if(!(v>0))continue;total+=v;effective+=retouchEdgeWeight(v);if(v<.25)soft++;if(identitySource===source&&identityGuard&&identityGuard(p%c.width,Math.floor(p/c.width)))guarded++}const warnings=retouchQualityWarnings(effect);if(impact.weak)warnings.push('weak-pixel-impact');if(effect.sampled<30)warnings.push('insufficient-wrinkle-samples');diagnosticEvent('auto-enhance-effect',{...effect,impact,maskStats:{meanWeight:impact.masked?total/impact.masked:0,meanEffectiveWeight:impact.masked?effective/impact.masked:0,soft,guarded},warnings,strength:Number($('strength').value)});
@@ -747,7 +766,7 @@ function resetImageCaches(){
  rgbFrequencySource=null;rgbFrequencyLow=null;rgbFrequencyRadius=0;
  wrinkleCacheSource=null;wrinkleCache=null;skinMetricSource=null;skinMetricCache.clear();
  identitySource=null;identityGuard=null;identityMap=null;enhanceFace=null;
- autoMaskSource=null;autoMaskSnapshot=null;renderStatsSource=null;renderStats=[];
+ $('zoneResult').textContent='';$('problemStatus').textContent='';autoMaskSource=null;autoMaskSnapshot=null;renderStatsSource=null;renderStats=[];
 }
 function getRgbFrequencyLow(scale){const radius=frequencyRadius(original.width,original.height,scale);if(!rgbFrequencyLow||rgbFrequencySource!==original||rgbFrequencyRadius!==radius){rgbFrequencyLow=null;rgbFrequencyLow=buildRgbFrequencyLow(original.data,original.width,original.height,radius);rgbFrequencySource=original;rgbFrequencyRadius=radius}return rgbFrequencyLow}
 function buildRgbFrequencyLow(d,w,h,radius=frequencyRadius(w,h,100)){
