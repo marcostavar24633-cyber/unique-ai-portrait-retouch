@@ -758,7 +758,7 @@ function frequencySelectiveWeight(texture,retention,score){return frequencyTextu
 $('frequencyWrinkles').onchange=()=>{if(original&&$('mode').value==='frequency')scheduleRender();else queueAutosave()};
 
 
-const APP_CACHE='retouch-v113',APP_SHELL=['./','./index.html','./app.js','./filter-worker.js','./manifest.webmanifest','./icon.svg'];
+const APP_CACHE='retouch-v114',APP_SHELL=['./','./index.html','./app.js','./filter-worker.js','./manifest.webmanifest','./icon.svg'];
 let pwaRegistration=null,pwaUpdating=false,pwaActivated=false,pwaActivationRequested=false,pwaUpdateSnapshot=null,pwaActivateTimer=null;
 function recordSavedSession(source){try{localStorage.setItem('retouch-session-v1',JSON.stringify({w:source.width,h:source.height,savedAt:Date.now()}))}catch(e){}}
 function readSessionMarker(){try{const m=JSON.parse(localStorage.getItem('retouch-session-v1')||'null');return m&&validImageSize(m.w,m.h)&&Number.isFinite(m.savedAt)?m:null}catch(e){return null}}
@@ -823,6 +823,6 @@ void initPwa();
 const diagnosticKey='retouch-diagnostics-v1';let diagnosticEvents=[],diagnosticActive=false;
 try{diagnosticEvents=JSON.parse(localStorage.getItem(diagnosticKey)||'[]');if(!Array.isArray(diagnosticEvents))diagnosticEvents=[]}catch(e){}
 function diagnosticEvent(type,details={}){if(!diagnosticActive)return;const previous=diagnosticEvents.at(-1);if(type==='audit'&&previous?.type==='audit'&&Object.keys(details).every(k=>previous[k]===details[k]))return;diagnosticEvents.push({time:new Date().toISOString(),type,...details});diagnosticEvents=diagnosticEvents.slice(-500);try{localStorage.setItem(diagnosticKey,JSON.stringify(diagnosticEvents))}catch(e){}const out=document.getElementById('diagCount');if(out)out.textContent='Событий: '+diagnosticEvents.length}
-function diagnosticReport(){return JSON.stringify({version:'0.1.113',events:diagnosticEvents},null,2)}
+function diagnosticReport(){return JSON.stringify({version:'0.1.114',events:diagnosticEvents},null,2)}
 function initDiagnostic(){const el=id=>document.getElementById(id);el('diagStart').onclick=()=>{diagnosticEvents=[];diagnosticActive=true;diagnosticEvent('start',{layout:document.documentElement.dataset.layout||'auto',controlled:!!navigator.serviceWorker?.controller});el('diagState').textContent='Запись включена'};el('diagStop').onclick=()=>{diagnosticEvent('stop');diagnosticActive=false;el('diagState').textContent='Запись остановлена'};el('diagCopy').onclick=async()=>{try{await navigator.clipboard.writeText(diagnosticReport());el('diagState').textContent='Отчёт скопирован'}catch(e){el('diagState').textContent='Используйте скачивание'}};el('diagDownload').onclick=()=>{const url=URL.createObjectURL(new Blob([diagnosticReport()],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='retouch-diagnostics.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};el('diagCount').textContent='Событий: '+diagnosticEvents.length;document.addEventListener('click',e=>{const target=e.target.closest('button');if(target?.id&&!target.id.startsWith('diag'))diagnosticEvent('click',{id:target.id})},true);window.addEventListener('error',e=>diagnosticEvent('error',{message:String(e.message||'resource error').slice(0,200)}));window.addEventListener('unhandledrejection',e=>diagnosticEvent('rejection',{name:e.reason?.name||'Error'}))}
 initDiagnostic();
