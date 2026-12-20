@@ -246,16 +246,25 @@ function wrinkleContrast(d,w,h,x,y){
   return bilateral+Math.min(bilateral*.35,Math.abs(a-b)*.15);
  };
  let best=0;const scale=Math.max(1,Math.min(4,Math.round(Math.min(w,h)/600)));
- for(const [dx,dy] of [[0,1],[1,0],[1,1],[1,-1]])for(const r of [scale,2*scale,3*scale]){
-  const center=ridge(x,y,dx,dy,r),left=ridge(x-dy*r,y+dx*r,dx,dy,r),right=ridge(x+dy*r,y-dx*r,dx,dy,r);
-  // Two-sided line evidence is preferred over isolated or one-sided details.
-  const continuity=Math.min(center,.75*Math.min(left,right)+.25*Math.max(left,right));
-  best=Math.max(best,continuity);
+ for(const [dx,dy] of [[0,1],[1,0],[1,1],[1,-1]]){
+  let previous=0;
+  for(let k=1;k<=4;k++){
+   const r=k*scale,center=ridge(x,y,dx,dy,r);
+   let continuity=0;
+   if(center>0){
+    const left=ridge(x-dy*r,y+dx*r,dx,dy,r),right=ridge(x+dy*r,y-dx*r,dx,dy,r);
+    continuity=Math.min(center,.75*Math.min(left,right)+.25*Math.max(left,right));
+   }
+   // A shadow groove persists at nearby normal sampling scales. A single
+   // scale response (e.g. repetitive fine texture) is not sufficient.
+   if(k>1)best=Math.max(best,Math.min(previous,continuity));
+   previous=continuity;
+  }
  }return best;
 }
 function wrinkleConfidence(contrast){return adaptiveWrinkleWeight((contrast-3)/18)}
 function wrinkleScore(d,w,h,x,y){return wrinkleConfidence(wrinkleContrast(d,w,h,x,y))}
-function directionalWrinkleLift(score,depth=3+18*score){const s=adaptiveWrinkleWeight(score);const d=Number.isFinite(depth)?Math.max(0,depth):0;return s*Math.min(18,d*.75)}
+function directionalWrinkleLift(score,depth=3+18*score){const s=adaptiveWrinkleWeight(score);const d=Number.isFinite(depth)?Math.max(0,depth):0;const linear=d*.75;return s*(linear<=12?linear:12+6*(-Math.expm1(-(linear-12)/6)))}
 function retouchEdgeWeight(value){const a=Math.max(0,Math.min(1,value));if(a>=.25)return a;const t=a/.25;return a*t*(2-t)}
 
 $('detectWrinkles').onclick=()=>{if(!original||down||!mask.some(v=>v>0))return;const old=new Map();let count=0;for(let p=0;p<mask.length;p++){if(!mask[p])continue;const score=cachedWrinkleWeight(p);const v=mask[p]*score;if(v!==mask[p]){old.set(p,mask[p]);mask[p]=v}if(v>0)count++}if(old.size){history.push(old);if(history.length>15)history.shift()}render();$('status').textContent+=' · кандидаты морщин: '+count};

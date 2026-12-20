@@ -70,4 +70,28 @@ test('depth and confidence use a single cached analysis, invalidated on source c
  context.original={width:w,height:h,data:shade((x,y)=>150-(x===0?45:0))};
  assert.ok(run('cachedWrinkleContrast(480)')>a);assert.equal(run('calls'),2);
 });
+test('alternating fine stripes and checkerboard are not persistent shadow grooves',()=>{
+ for(const f of [(x,y)=>x%2===0,(x,y)=>y%2===0,(x,y)=>(x+y)%2===0]){
+  assert.equal(contrast(fixture(f)),0);
+ }
+});
+test('broad dark grooves persist at neighboring sample radii',()=>{
+ const narrow=contrast(fixture((x,y)=>x===0));
+ const broad=contrast(fixture((x,y)=>Math.abs(x)<=1));
+ assert.ok(narrow>30&&broad>30);
+});
+test('soft-knee lift remains depth-sensitive beyond the old hard ceiling',()=>{
+ const lift=d=>run('directionalWrinkleLift(1,'+d+')');
+ assert.equal(lift(12),9);
+ assert.equal(lift(16),12);
+ assert.ok(lift(24)<lift(40)&&lift(40)<lift(80)&&lift(80)<18);
+ assert.ok(Math.abs((lift(16.001)-lift(16))/(.001)-.75)<.001);
+});
+test('multi-scale detection rejects repeated texture despite a lighting gradient',()=>{
+ const f=shade((x,y)=>150+2*x+(x%2===0?-20:0));
+ assert.equal(contrast(f),0);
+});
+test('zero or invalid depth never brightens a pixel',()=>{
+ for(const d of ['0','-1','NaN','Infinity'])assert.equal(run('directionalWrinkleLift(1,'+d+')'),0);
+});
 console.log(tests.length+' checks passed');
