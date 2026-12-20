@@ -225,5 +225,14 @@ function reply(f,w=f.created.at(-1),data=new Uint8ClampedArray(f.ctx.original.da
    if(scenario==='saved'){assert.equal(mask[0],0);assert.equal(layers.length,1);assert.equal(events[0].type,'auto-mask-preserved')}
   }
  });
+ await test('automatic masks exclude visible corrected pixels without modifying layers',()=>{
+  const c=vm.createContext({});vm.runInContext(fn('excludeRetouchedCandidates'),c);
+  const candidates=new Map([[0,.5],[1,.8],[2,.7],[3,.9],[4,.4]]);
+  const layers=[{visible:true,opacity:1,indices:Uint32Array.from([0,1])},{visible:true,opacity:.2,indices:Uint32Array.from([1,2])},{visible:false,indices:Uint32Array.from([3])},{visible:true,opacity:0,indices:Uint32Array.from([4])}];
+  assert.equal(c.excludeRetouchedCandidates(candidates,layers),3);
+  assert.deepEqual([...candidates],[[3,.9],[4,.4]]);
+  assert.deepEqual([...layers[0].indices],[0,1]);
+  assert.equal(c.excludeRetouchedCandidates(candidates,layers),0);
+ });
  console.log(n+' checks passed');
 })().catch(e=>{console.error(e);process.exitCode=1});
