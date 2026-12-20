@@ -13,7 +13,7 @@ const w=31,h=31,cx=15,cy=15;
 function fixture(test){const d=new Uint8ClampedArray(w*h*4);for(let y=0;y<h;y++)for(let x=0;x<w;x++){const a=test(x-cx,y-cy)?110:150,i=(y*w+x)*4;d.set([a,a,a,255],i)}return d}
 const context=vm.createContext({});
 const run=code=>vm.runInContext(code,context);
-run(['wrinkleContrast','wrinkleConfidence','wrinkleScore','adaptiveWrinkleWeight','directionalWrinkleLift','retouchEdgeWeight','textureRetention','darkDetail','enhancementDelta'].map(fn).join('\n'));
+run(['wrinkleContrast','wrinkleConfidence','wrinkleScore','adaptiveWrinkleWeight','directionalWrinkleLift','directionalToneTarget','retouchEdgeWeight','textureRetention','darkDetail','enhancementDelta'].map(fn).join('\n'));
 const score=d=>{context.d=d;return run('wrinkleScore(d,31,31,15,15)')};
 const tests=[];
 function test(name,check){check();tests.push(name);console.log('PASS',name)}
@@ -100,5 +100,13 @@ test('dominant groove geometry tracks normal direction and persistent scale',()=
  assert.ok(g[0]>0);assert.equal(g[1],nx);assert.equal(g[2],ny);assert.ok(g[3]>=2&&g[3]<=4);assert.equal(g[0],g[4]);
  }
  context.d=fixture(()=>false);const flat=run('(()=>{const g={};wrinkleContrast(d,31,31,15,15,g);return g.radius})()');assert.equal(flat,0);
+});
+test('directional tone target uses bilateral original skin and rejects invalid geometry',()=>{
+ context.d=shade((x,y)=>150-(y===0?20:0));
+ const target=run('(()=>{const g={};wrinkleContrast(d,31,31,15,15,g);return directionalToneTarget(d,31,31,480,g)})()');assert.ok(target>=19&&target<=20.000001);
+ context.d=shade((x,y)=>150+2*y);assert.equal(run('directionalToneTarget(d,31,31,480,{normalX:0,normalY:1,radius:2,contrast:20})'),0);
+ assert.equal(run('directionalToneTarget(d,31,31,0,{normalX:0,normalY:1,radius:2,contrast:20})'),0);
+ assert.equal(run('directionalToneTarget(d,31,31,480,{normalX:0,normalY:0,radius:2,contrast:20})'),0);
+ context.d=shade((x,y)=>150-(y===0?80:0));assert.equal(run('directionalToneTarget(d,31,31,480,{normalX:0,normalY:1,radius:2,contrast:80})'),24);
 });
 console.log(tests.length+' checks passed');
