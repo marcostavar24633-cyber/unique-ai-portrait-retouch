@@ -89,7 +89,7 @@ function pigmentDetail(d,w,h,p){
  return Math.hypot(da,db)>=12;
 }
 
-function enhancementDelta(tone,score,depth,texture,peak,d,w,h,p,weights){const wrinkle=directionalWrinkleLift(score,depth)*(.4+.6*texture)*weights.wrinkle*(1+.25*adaptiveWrinkleWeight(score)),even=tone*.45*weights.tone,shine=-Math.max(0,peak-205)*.08*weights.shine;return naturalLimit(wrinkle+even+shine,d,w,h,p)}
+function enhancementDelta(tone,score,depth,texture,peak,d,w,h,p,weights){const factor=score>=.12&&Number.isFinite(weights.depth)?Math.max(1,Math.min(1.8,weights.depth)):1;const wrinkle=directionalWrinkleLift(score,depth)*(.4+.6*texture)*weights.wrinkle*(1+.25*adaptiveWrinkleWeight(score))*factor,even=tone*.45*weights.tone,shine=-Math.max(0,peak-205)*.08*weights.shine;const combined=wrinkle+even+shine;return naturalLimit(factor>1&&wrinkle>0?Math.max(wrinkle*.65,combined):combined,d,w,h,p)}
 
 function underEyeWeight(x,y,areas=zones.eyes){let best=0;for(const [cx,cy,rx,ry] of areas)best=Math.max(best,1-Math.hypot((x-cx)/rx,(y-cy)/ry));return best}
 
@@ -176,7 +176,7 @@ function validExtraPixelConfig(cfg){
  if(cfg.mode==='heal')return Number.isFinite(cfg.radius)&&cfg.radius>=2&&cfg.radius<=80;
  if(cfg.mode==='wrinkle')return cfg.adaptive===undefined||typeof cfg.adaptive==='boolean';
  if(cfg.mode!=='autoEnhance')return true;
- if(!cfg.weights||!['wrinkle','tone','shine','eyes','spots','redness'].every(k=>Number.isFinite(cfg.weights[k])&&cfg.weights[k]>=0&&cfg.weights[k]<=1)||typeof cfg.spots!=='boolean'||typeof cfg.redness!=='boolean')return false;
+ if(!cfg.weights||!['wrinkle','tone','shine','eyes','spots','redness'].every(k=>Number.isFinite(cfg.weights[k])&&cfg.weights[k]>=0&&cfg.weights[k]<=1)||(cfg.weights.depth!==undefined&&(!Number.isFinite(cfg.weights.depth)||cfg.weights.depth<1||cfg.weights.depth>1.8))||typeof cfg.spots!=='boolean'||typeof cfg.redness!=='boolean')return false;
  if(cfg.face===null)return true;
  const f=cfg.face?.frame,a=cfg.face?.eyeAreas;
  return !!f&&['ox','oy','ux','uy','vx','vy','minU','minV','width','height'].every(k=>Number.isFinite(f[k]))&&f.width>0&&f.height>0&&Array.isArray(a)&&a.length<=2&&a.every(v=>Array.isArray(v)&&v.length>=4&&v.slice(0,4).every(Number.isFinite)&&v[2]>0&&v[3]>0);
