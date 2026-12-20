@@ -241,10 +241,13 @@ for(const id of ['enhancementPreset',...enhancementRanges,...enhancementChecks])
 $('resetEnhancementSettings').onclick=()=>{$('enhancementPreset').value='natural';for(const id of enhancementRanges){$(id).value=100;$(id).previousElementSibling.textContent='100%'}for(const id of enhancementChecks)$(id).checked=true;saveEnhancementSettings();if(original&&$('mode').value==='autoEnhance'){applyEnhancementPreset();render()}};
 
 let skinMetricSource=null,skinMetricCache=new Map();
-function cachedSkinMetric(key,p,calculate){if(skinMetricSource!==original){skinMetricSource=original;skinMetricCache.clear()}let cache=skinMetricCache.get(key);if(!cache){cache=new Map();skinMetricCache.set(key,cache)}if(cache.has(p))return cache.get(p);const value=calculate(original.data,original.width,original.height,p);if(cache.size>=100000)cache.clear();cache.set(p,value);return value}
+function cachedSkinMetric(key,p,calculate){if(skinMetricSource!==original){skinMetricSource=original;skinMetricCache.clear()}let cache=skinMetricCache.get(key);if(!cache){cache=new Map();skinMetricCache.set(key,cache)}if(cache.has(p))return cache.get(p);const value=calculate(original.data,original.width,original.height,p);storeBoundedMetric(cache,p,value,skinMetricLimit());return value}
 
 let renderStats=[],renderStatsSource=null;
 function summarizeRenderTimes(values){if(!values.length)return {last:0,mean:0,max:0};return {last:values[values.length-1],mean:values.reduce((a,b)=>a+b,0)/values.length,max:Math.max(...values)}}
 function recordRenderTime(ms){if(renderStatsSource!==original){renderStatsSource=original;renderStats=[]}renderStats.push(ms);if(renderStats.length>10)renderStats.shift();if($('performancePanel').open)updatePerformancePanel()}
 function updatePerformancePanel(){if(!original)return;const t=summarizeRenderTimes(renderStats);let entries=0;for(const cache of skinMetricCache.values())entries+=cache.size;$('performanceResult').textContent=c.width+' × '+c.height+' · '+(c.width*c.height/1000000).toFixed(2)+' Мп · последняя обработка '+t.last.toFixed(1)+' мс · среднее '+t.mean.toFixed(1)+' мс · максимум '+t.max.toFixed(1)+' мс · записей кеша кожи '+entries}
 $('performancePanel').addEventListener('toggle',()=>{if($('performancePanel').open)updatePerformancePanel()});
+
+function skinMetricLimit(){const memory=Number(navigator.deviceMemory)||4;return memory<=2?25000:memory<=4?50000:100000}
+function storeBoundedMetric(cache,key,value,limit){if(!cache.has(key)&&cache.size>=limit){const remove=Math.max(1,Math.ceil(limit/10));for(let i=0;i<remove&&cache.size;i++)cache.delete(cache.keys().next().value)}cache.set(key,value)}
