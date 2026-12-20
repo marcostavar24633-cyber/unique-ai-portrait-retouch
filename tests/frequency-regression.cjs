@@ -26,7 +26,7 @@ const context=vm.createContext({
  performance, queueAutosave(){},cancelScheduledRender(){},updateActiveTool(){},recordRenderTime(){},enhanceWeight:()=>1,
  cachedSkinMetric:()=>1,cachedWrinkleWeight:()=>0.5,cachedWrinkleContrast:()=>21,pigmentDetail:()=>false,darkDetail:()=>false,textureRetention:()=>1
 });
-const helpers=['pigmentDetail','applyFrequencyPixel','frequencyNaturalTexture','adaptiveWrinkleWeight','directionalWrinkleLift','retouchEdgeWeight','frequencyRadius','getRgbFrequencyLow','buildRgbFrequencyLow','frequencyChannelDelta','frequencyTextureWeight','frequencySelectiveWeight','render'];
+const helpers=['auditComposite','pigmentDetail','applyFrequencyPixel','frequencyNaturalTexture','adaptiveWrinkleWeight','directionalWrinkleLift','retouchEdgeWeight','frequencyRadius','getRgbFrequencyLow','buildRgbFrequencyLow','frequencyChannelDelta','frequencyTextureWeight','frequencySelectiveWeight','render'];
 vm.runInContext('let rgbFrequencySource=null,rgbFrequencyLow=null,rgbFrequencyRadius=0;'+helpers.map(k=>line(k)).join('\n')+'\nlet builds=0;const actualBuild=buildRgbFrequencyLow;buildRgbFrequencyLow=(...args)=>{builds++;return actualBuild(...args)};',context);
 const run = code=>vm.runInContext(code,context);
 const checks=[];
