@@ -57,3 +57,7 @@ console.log(tests.length+' checks passed');
 
 run('function frameCoordinates(frame,x,y){return [x,y]}');run(fn('zoneResultStats'));
 test('zone report assigns overlap once and excludes zero mask',()=>{c.a=new Uint8ClampedArray(12);c.b=c.a.slice();c.b[4]=10;c.b[8]=10;c.m=[1,1,0];const q=run("zoneResultStats(a,b,m,3,{},[[0,0,2,2,1,'forehead'],[1,0,2,2,1,'eyes']])");assert.equal(q.forehead.masked,1);assert.equal(q.eyes.masked,1);assert.equal(q.eyes.changed,1)});
+
+run(fn('filterProblemCandidates'));
+test('problem search only narrows safe candidate map, preserves weights and reports zones',()=>{c.candidates=new Map([[0,.8],[1,.7],[2,.4],[3,.6]]);const q=run("filterProblemCandidates(candidates,4,{},[[0,0,2,2,1,'forehead'],[3,0,2,2,1,'eyes']],p=>[.5,.1,NaN,.8][p])");assert.equal(q.eligible,4);assert.equal(q.detected,2);assert.equal(q.zones.forehead,1);assert.equal(q.zones.eyes,1);assert.deepEqual([...c.candidates],[[0,.8],[3,.6]])});
+test('no confident wrinkles returns empty candidates without adding pixels',()=>{c.candidates=new Map([[2,.5]]);const q=run("filterProblemCandidates(candidates,4,{},[[2,0,2,2,1,'forehead']],()=>0)");assert.equal(q.detected,0);assert.equal(c.candidates.size,0)});
