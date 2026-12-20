@@ -295,7 +295,10 @@ function insideForehead(poly,x,y){let inside=false;for(let i=0,j=poly.length-1;i
 
 function smoothNewMask(mask,changes,w,h){const updates=new Map();for(const [p,old] of changes){const x=p%w,y=Math.floor(p/w);let sum=0,n=0;for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const xx=x+dx,yy=y+dy;if(xx<0||xx>=w||yy<0||yy>=h)continue;const q=yy*w+xx;sum+=changes.has(q)?Math.max(0,mask[q]-changes.get(q)):0;n++}updates.set(p,Math.max(old,Math.min(mask[p],old+sum/n)))}for(const [p,v] of updates)mask[p]=v}
 
-let rgbFrequencySource=null,rgbFrequencyLow=null;
-function getRgbFrequencyLow(){if(rgbFrequencySource!==original){rgbFrequencyLow=buildRgbFrequencyLow(original.data,original.width,original.height);rgbFrequencySource=original}return rgbFrequencyLow}
-function buildRgbFrequencyLow(d,w,h){const n=w*h,out=new Float32Array(n*3),tmp=new Float32Array(n),r=Math.max(2,Math.min(24,Math.round(Math.min(w,h)/120))),span=2*r+1;for(let k=0;k<3;k++){for(let y=0;y<h;y++){let sum=0;for(let j=-r;j<=r;j++)sum+=d[(y*w+Math.max(0,Math.min(w-1,j)))*4+k];for(let x=0;x<w;x++){tmp[y*w+x]=sum/span;sum+=d[(y*w+Math.min(w-1,x+r+1))*4+k]-d[(y*w+Math.max(0,x-r))*4+k]}}for(let x=0;x<w;x++){let sum=0;for(let j=-r;j<=r;j++)sum+=tmp[Math.max(0,Math.min(h-1,j))*w+x];for(let y=0;y<h;y++){out[(y*w+x)*3+k]=sum/span;sum+=tmp[Math.min(h-1,y+r+1)*w+x]-tmp[Math.max(0,y-r)*w+x]}}}return out}
+let rgbFrequencySource=null,rgbFrequencyLow=null;let rgbFrequencyRadius=0;
+function getRgbFrequencyLow(){const radius=frequencyRadius(original.width,original.height,Number($('frequencyScale').value));if(rgbFrequencySource!==original||rgbFrequencyRadius!==radius){rgbFrequencyLow=buildRgbFrequencyLow(original.data,original.width,original.height,radius);rgbFrequencySource=original;rgbFrequencyRadius=radius}return rgbFrequencyLow}
+function buildRgbFrequencyLow(d,w,h,radius=frequencyRadius(w,h,100)){const n=w*h,out=new Float32Array(n*3),tmp=new Float32Array(n),r=radius,span=2*r+1;for(let k=0;k<3;k++){for(let y=0;y<h;y++){let sum=0;for(let j=-r;j<=r;j++)sum+=d[(y*w+Math.max(0,Math.min(w-1,j)))*4+k];for(let x=0;x<w;x++){tmp[y*w+x]=sum/span;sum+=d[(y*w+Math.min(w-1,x+r+1))*4+k]-d[(y*w+Math.max(0,x-r))*4+k]}}for(let x=0;x<w;x++){let sum=0;for(let j=-r;j<=r;j++)sum+=tmp[Math.max(0,Math.min(h-1,j))*w+x];for(let y=0;y<h;y++){out[(y*w+x)*3+k]=sum/span;sum+=tmp[Math.min(h-1,y+r+1)*w+x]-tmp[Math.max(0,y-r)*w+x]}}}return out}
 function frequencyChannelDelta(value,low,tone,texture){return tone-(value-low)*(1-Math.max(0,Math.min(1,texture)))}
+
+function frequencyRadius(w,h,scale){return Math.max(2,Math.min(48,Math.round(Math.min(w,h)/120*Math.max(.5,Math.min(2,Number.isFinite(scale)?scale/100:1)))))}
+$('frequencyScale').onchange=()=>{if(original&&$('mode').value==='frequency')render()};
