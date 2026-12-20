@@ -125,3 +125,10 @@ $('smartStrength').onclick=()=>{if(!original||down)return;let sum=0,n=0;for(let 
 
 function updateActiveTool(){const el=$('activeTool');if(!el)return;const params=$('activeParams');if(params)params.textContent=panMode||compare?'Режим просмотра':pickClone?'Коснитесь источника':(erase?'':'Сила '+$('strength').value+'% · ')+'Кисть '+$('radius').value+' px';const mode=$('mode');el.textContent=pickClone?'Выбор источника клонирования':compare?'Сравнение до / после':panMode?'Перемещение':erase?'Ластик':mode.selectedOptions[0]?.textContent||'Кисть'}
 document.addEventListener('click',()=>queueMicrotask(updateActiveTool));document.addEventListener('change',()=>queueMicrotask(updateActiveTool));document.addEventListener('input',()=>queueMicrotask(updateActiveTool));c.addEventListener('pointerdown',()=>queueMicrotask(updateActiveTool),true);updateActiveTool();
+
+const brushOutline=$('brushOutline');let outlinePoint=null;
+function hideBrushOutline(){outlinePoint=null;brushOutline.hidden=true}
+function drawBrushOutline(){if(!outlinePoint||!original||panMode||compare||pickClone||touches.size>1){brushOutline.hidden=true;return}const b=c.getBoundingClientRect(),{x,y}=outlinePoint;if(x<b.left||x>b.right||y<b.top||y>b.bottom){brushOutline.hidden=true;return}const diameter=2*Number($('radius').value)*b.width/c.width;brushOutline.style.width=diameter+'px';brushOutline.style.height=diameter+'px';brushOutline.style.left=x+'px';brushOutline.style.top=y+'px';brushOutline.style.borderColor=erase?'#ff8080':'#e5c38b';brushOutline.hidden=false}
+for(const event of ['pointermove','pointerdown'])c.addEventListener(event,e=>{outlinePoint={x:e.clientX,y:e.clientY};drawBrushOutline()});
+for(const event of ['pointerleave','pointerup','pointercancel','lostpointercapture'])c.addEventListener(event,hideBrushOutline);
+document.addEventListener('input',drawBrushOutline);document.addEventListener('click',drawBrushOutline);viewport.addEventListener('scroll',hideBrushOutline);window.addEventListener('resize',hideBrushOutline);
