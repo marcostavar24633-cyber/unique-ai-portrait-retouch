@@ -1,0 +1,49 @@
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const vm=require('node:vm');
+const source=fs.readFileSync(require('node:path').join(__dirname,'../app.js'),'utf8');
+function fn(name){const start=source.indexOf('function '+name+'(');assert.ok(start>=0,name);const end=source.indexOf('\n',start);return source.slice(start,source.slice(start,end).endsWith('}')?end:source.indexOf('\n}',start)+2)}
+const c=vm.createContext({});
+const run=s=>vm.runInContext(s,c);
+run(['pigmentDetail','frequencyChannelDelta','frequencyNaturalTexture','applyFrequencyPixel','qualityMetrics'].map(fn).join('\n'));
+const tests=[];
+function test(name,check){check();tests.push(name);console.log('PASS',name)}
+const w=11,h=11,p=60;
+function field(f){const d=new Uint8ClampedArray(w*h*4);for(let y=0;y<h;y++)for(let x=0;x<w;x++)d.set(f(x-5,y-5),(y*w+x)*4);return d}
+function pigment(f){c.d=field(f);return run('pigmentDetail(d,11,11,60)')}
+test('compact chromatic detail recognized independently of complexion',()=>{
+ for(const base of [[170,130,100],[105,76,57],[225,191,167]])assert.equal(pigment((x,y)=>[base[0]+(x===0&&y===0?18:0),base[1],base[2],255]),true);
+});
+test('neutral brightness changes and continuous color gradients not flagged as pigment',()=>{
+ assert.equal(pigment((x,y)=>{const a=x===0&&y===0?-25:0;return [180+a,140+a,110+a,255]}),false);
+ assert.equal(pigment((x,y)=>[180+2*x,140,110,255]),false);
+ assert.equal(pigment(()=>[180,140,110,255]),false);
+});
+function pixel(src,low,tone,texture,alpha,color,natural){c.src=new Uint8ClampedArray(src);c.dst=c.src.slice();c.low=low;run('applyFrequencyPixel(src,dst,0,low,'+[tone,texture,alpha,color,natural].join(',')+')');return Array.from(c.dst)}
+test('shared RGB correction preserves exact channel differences and alpha',()=>{
+ const src=[180,120,100,255],q=pixel(src,[100,200,130],8,.1,.7,true,false);
+ const shifts=[0,1,2].map(k=>q[k]-src[k]);assert.equal(new Set(shifts).size,1);assert.equal(q[3],255);
+});
+test('shared headroom prevents clipped color shifts in either direction',()=>{
+ assert.deepEqual(pixel([253,160,20,255],null,30,1,1,true,false),[255,162,22,255]);
+ assert.deepEqual(pixel([253,160,2,255],null,-30,1,1,true,false),[251,158,0,255]);
+});
+test('natural setting retains at least half the residual and caps intensity',()=>{
+ assert.equal(run('frequencyNaturalTexture(.1,true)'),.5);
+ assert.equal(run('frequencyNaturalTexture(.8,true)'),.8);
+ assert.equal(run('frequencyNaturalTexture(.1,false)'),.1);
+ assert.deepEqual(pixel([100,100,100,255],null,50,1,1,true,true),[118,118,118,255]);
+ assert.deepEqual(pixel([100,100,100,255],null,50,1,.5,false,true),[109,109,109,255]);
+});
+test('quality counts chromatic changes, alpha and newly clipped pixels',()=>{
+ c.a=new Uint8ClampedArray([10,20,30,255,100,110,120,255,250,10,20,255]);
+ c.b=new Uint8ClampedArray([15,25,35,255,100,120,120,254,255,10,20,255]);
+ const q=run('qualityMetrics(a,b)');
+ assert.equal(q.changed,3);assert.equal(q.colorChanged,2);assert.equal(q.newClip,1);assert.equal(q.alphaChanged,1);assert.equal(q.percent,100);
+});
+test('quality reports local contrast ratio only with usable original structure',()=>{
+ c.a=field((x,y)=>x===0&&y===0?[100,100,100,255]:[150,150,150,255]);c.b=c.a.slice();c.b.set([125,125,125,255],p*4);
+ const q=run('qualityMetrics(a,b,11,11)');assert.equal(q.detailSamples,1);assert.ok(Math.abs(q.detailRatio-50)<1e-8);
+ c.a=field(()=>[150,150,150,255]);c.b=c.a.slice();c.b.set([151,151,151,255],p*4);assert.equal(run('qualityMetrics(a,b,11,11).detailRatio'),null);
+});
+console.log(tests.length+' checks passed');
