@@ -256,5 +256,16 @@ function reply(f,w=f.created.at(-1),data=new Uint8ClampedArray(f.ctx.original.da
   assert.equal(c.measureTextureEffect(b,b,mask,3,3).retention,null);
   assert.equal(c.measureTextureEffect(a,b,Array(9).fill(0),3,3).sampled,0);
  });
+ await test('quality warnings respect sample limits and preliminary thresholds',()=>{
+  const c=vm.createContext({});vm.runInContext(fn('retouchQualityWarnings'),c);
+  for(const [effect,expected] of [
+   [{sampled:29,reduction:-20,texture:{sampled:29,retention:0}},[]],
+   [{sampled:30,reduction:-1,texture:{sampled:30,retention:64}},['wrinkle-contrast-increased','low-local-detail']],
+   [{sampled:30,reduction:4.9},['low-wrinkle-reduction']],
+   [{sampled:30,reduction:5,texture:{sampled:30,retention:65}},[]],
+   [{sampled:100,reduction:null,texture:{sampled:100,retention:null}},[]],
+   [{sampled:100,reduction:20,texture:{sampled:100,retention:100}},[]]
+  ])assert.deepEqual(Array.from(c.retouchQualityWarnings(effect)),expected);
+ });
  console.log(n+' checks passed');
 })().catch(e=>{console.error(e);process.exitCode=1});
