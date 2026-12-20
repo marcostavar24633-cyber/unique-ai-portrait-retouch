@@ -227,3 +227,13 @@ $('enhancementPreset').onchange=()=>{if(original&&$('mode').value==='autoEnhance
 function normalizedEnhanceWeight(value){const n=Number(value);return Number.isFinite(n)?Math.max(0,Math.min(1,n/100)):1}
 function enhanceWeight(key){return normalizedEnhanceWeight($('enhance_'+key).value)}
 for(const key of ['wrinkle','tone','shine','eyes','spots','redness'])$('enhance_'+key).onchange=render;
+
+const enhancementSettingsKey='unique-retouch-enhancement-v1';
+const enhancementRanges=['enhance_wrinkle','enhance_tone','enhance_shine','enhance_eyes','enhance_spots','enhance_redness'];
+const enhancementChecks=['autoCircles','autoBlemish','autoRedness','protectDetails','adaptiveWrinkle','textureLock','naturalLock'];
+function validEnhancementSettings(data){const out={};if(!data||typeof data!=='object')return out;if(['light','natural','strong'].includes(data.enhancementPreset))out.enhancementPreset=data.enhancementPreset;for(const id of enhancementRanges){const v=data[id];if(typeof v==='number'&&Number.isFinite(v))out[id]=Math.round(Math.max(0,Math.min(100,v)))}for(const id of enhancementChecks)if(typeof data[id]==='boolean')out[id]=data[id];return out}
+function saveEnhancementSettings(){try{const data={enhancementPreset:$('enhancementPreset').value};for(const id of enhancementRanges)data[id]=Number($(id).value);for(const id of enhancementChecks)data[id]=$(id).checked;localStorage.setItem(enhancementSettingsKey,JSON.stringify(data));$('enhancementSettingsStatus').textContent='Настройки сохранены на устройстве'}catch(e){$('enhancementSettingsStatus').textContent='Не удалось сохранить настройки'}}
+function restoreEnhancementSettings(){try{const data=validEnhancementSettings(JSON.parse(localStorage.getItem(enhancementSettingsKey)||'null'));for(const [id,value] of Object.entries(data)){const el=$(id);if(typeof value==='boolean')el.checked=value;else{el.value=value;if(enhancementRanges.includes(id))el.previousElementSibling.textContent=value+'%'}}}catch(e){$('enhancementSettingsStatus').textContent='Сохранённые настройки недоступны'}}
+restoreEnhancementSettings();
+for(const id of ['enhancementPreset',...enhancementRanges,...enhancementChecks])$(id).addEventListener('change',saveEnhancementSettings);
+$('resetEnhancementSettings').onclick=()=>{$('enhancementPreset').value='natural';for(const id of enhancementRanges){$(id).value=100;$(id).previousElementSibling.textContent='100%'}for(const id of enhancementChecks)$(id).checked=true;saveEnhancementSettings();if(original&&$('mode').value==='autoEnhance'){applyEnhancementPreset();render()}};
