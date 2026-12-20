@@ -119,3 +119,6 @@ function wrinkleScore(d,w,h,x,y){
  }return Math.max(0,Math.min(1,(best-3)/18))
 }
 $('detectWrinkles').onclick=()=>{if(!original||down||!mask.some(v=>v>0))return;const old=new Map();let count=0;for(let p=0;p<mask.length;p++){if(!mask[p])continue;const score=wrinkleScore(original.data,c.width,c.height,p%c.width,Math.floor(p/c.width));const v=mask[p]*score;if(v!==mask[p]){old.set(p,mask[p]);mask[p]=v}if(v>0)count++}if(old.size){history.push(old);if(history.length>15)history.shift()}render();$('status').textContent+=' · кандидаты морщин: '+count};
+
+function recommendedStrength(scores){let sum=0,n=0;for(const v of scores){if(Number.isFinite(v)&&v>0){sum+=Math.min(1,v);n++}}return n?Math.round(25+35*sum/n):0}
+$('smartStrength').onclick=()=>{if(!original||down)return;let sum=0,n=0;for(let p=0;p<mask.length;p++){if(mask[p]<=0)continue;const score=wrinkleScore(original.data,c.width,c.height,p%c.width,Math.floor(p/c.width));if(score>0){sum+=score;n++}}const strength=recommendedStrength(n?[sum/n]:[]);if(!strength){$('status').textContent='Выраженные линии в маске не обнаружены';return}$('mode').value='wrinkle';$('strength').value=strength;$('sv').value=strength+'%';render();$('status').textContent+=' · рекомендовано '+strength+'%'};
