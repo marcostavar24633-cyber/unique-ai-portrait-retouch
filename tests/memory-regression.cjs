@@ -40,4 +40,46 @@ test('two-array tone filter is bit-identical to previous four-array filter',()=>
   const a=referenceTone(c.d,w,h),b=run('buildTone(d,'+w+','+h+')');assert.equal(Buffer.compare(Buffer.from(a.buffer),Buffer.from(b.buffer)),0);
  }
 });
+function referenceRgb(d,w,h,r){
+ const n=w*h,out=new Float32Array(n*3),tmp=new Float32Array(n),span=2*r+1;
+ for(let k=0;k<3;k++){
+  for(let y=0;y<h;y++){let sum=0;for(let j=-r;j<=r;j++)sum+=d[(y*w+Math.max(0,Math.min(w-1,j)))*4+k];for(let x=0;x<w;x++){tmp[y*w+x]=sum/span;sum+=d[(y*w+Math.min(w-1,x+r+1))*4+k]-d[(y*w+Math.max(0,x-r))*4+k]}}
+  for(let x=0;x<w;x++){let sum=0;for(let j=-r;j<=r;j++)sum+=tmp[Math.max(0,Math.min(h-1,j))*w+x];for(let y=0;y<h;y++){out[(y*w+x)*3+k]=sum/span;sum+=tmp[Math.min(h-1,y+r+1)*w+x]-tmp[Math.max(0,y-r)*w+x]}}
+ }return out;
+}
+run(fn('buildRgbFrequencyLow'));
+test('column-scratch RGB low pass matches prior full-frame scratch bit-for-bit',()=>{
+ for(const [w,h,r] of [[1,1,2],[1,19,48],[17,1,9],[7,13,2],[45,31,9],[640,481,4]]){
+  c.d=new Uint8ClampedArray(w*h*4);for(let p=0;p<c.d.length;p++)c.d[p]=(p*17+(p>>>10))%256;
+  const a=referenceRgb(c.d,w,h,r),b=run('buildRgbFrequencyLow(d,'+w+','+h+','+r+')');
+  assert.equal(Buffer.compare(Buffer.from(a.buffer),Buffer.from(b.buffer)),0);
+ }
+});
+test('RGB filter allocates only final array and a single column of scratch',()=>{
+ const sizes=[];const ctx=vm.createContext({d:new Uint8ClampedArray(128*512*4),Float32Array:class extends Float32Array{constructor(n){super(n);sizes.push(n)}}});
+ vm.runInContext(fn('buildRgbFrequencyLow')+';buildRgbFrequencyLow(d,128,512,3)',ctx);
+ assert.deepEqual(sizes,[128*512*3,512]);
+});
+run('let wrinkleCacheSource=null,wrinkleCache=null,calls=0;function wrinkleContrast(d,w,h,x,y){calls++;return (x+y)/7}'+fn('cachedWrinkleContrast'));
+test('sparse wrinkle cache allocates only touched pages of a 12 MP source',()=>{
+ c.original={width:4000,height:3000,data:null};
+ assert.equal(run('cachedWrinkleContrast(0)'),0);
+ assert.equal(run('cachedWrinkleContrast(3)'),Math.fround(3/7));
+ assert.equal(run('cachedWrinkleContrast(0)'),0);
+ assert.equal(run('calls'),2);
+ assert.equal(run('wrinkleCache.size'),1);
+ assert.equal(run('wrinkleCache.get(0).byteLength'),16384);
+ run('cachedWrinkleContrast(11999999)');
+ assert.equal(run('wrinkleCache.size'),2);
+ assert.equal(run('wrinkleCache.get(Math.floor(11999999/4096)).length'),12000000%4096);
+});
+test('wrinkle cache page boundaries retain float precision and invalidate per source',()=>{
+ c.original={width:100,height:100,data:null};
+ assert.equal(run('cachedWrinkleContrast(4095)'),Math.fround((95+40)/7));
+ assert.equal(run('cachedWrinkleContrast(4096)'),Math.fround((96+40)/7));
+ assert.equal(run('wrinkleCache.size'),2);
+ c.original={...c.original};
+ run('cachedWrinkleContrast(4096)');
+ assert.equal(run('wrinkleCache.size'),1);
+});
 console.log(tests.length+' checks passed');
