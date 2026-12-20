@@ -128,11 +128,11 @@ function reply(f,w=f.created.at(-1),data=new Uint8ClampedArray(f.ctx.original.da
  });
  await test('initial auto enhancement skips intermediate full render and awaits audited final result',async()=>{
   const controls=new Map(),el=k=>{if(!controls.has(k))controls.set(k,{disabled:false,value:'0',textContent:'',setAttribute(){}});return controls.get(k)};
-  const original={},mask=new Float32Array(2),checks=[{value:'forehead',checked:false}],c=vm.createContext({original,mask,down:false,identitySource:null,identityGuard:null,autoMaskSource:null,autoMaskSnapshot:null,showMask:true,showIdentity:true,showBefore:true,compare:false,$:el,document:{querySelectorAll:()=>checks},applyEnhancementPreset(){},sameAutoMask:()=>false});
+  const original={},mask=new Float32Array(2),checks=[{value:'forehead',checked:false}],c=vm.createContext({original,mask,down:false,erase:true,identitySource:null,identityGuard:null,autoMaskSource:null,autoMaskSnapshot:null,showMask:true,showIdentity:true,showBefore:true,compare:false,$:el,document:{querySelectorAll:()=>checks},applyEnhancementPreset(){},sameAutoMask:()=>false});
   let zoneOptions,resolve;el('autoZone').onclick=async opts=>{zoneOptions=opts;mask[0]=1;c.identitySource=original;c.identityGuard=()=>false;return true};
   c.renderAutoEnhancement=()=>new Promise(r=>resolve=r);
   vm.runInContext(app.split('\n').find(l=>l.startsWith("$('autoEnhance').onclick=async()=>")),c);
-  const promise=el('autoEnhance').onclick();await new Promise(r=>setImmediate(r));assert.equal(zoneOptions.deferRender,true);assert.equal(el('autoEnhance').disabled,true);assert.doesNotMatch(el('status').textContent,/завершено/);
+  const promise=el('autoEnhance').onclick();await new Promise(r=>setImmediate(r));assert.equal(zoneOptions.deferRender,true);assert.equal(c.erase,false);assert.equal(el('autoEnhance').disabled,true);assert.doesNotMatch(el('status').textContent,/завершено/);
   resolve(true);await promise;assert.equal(el('autoEnhance').disabled,false);assert.equal(checks[0].checked,false);assert.match(el('status').textContent,/Автоулучшение завершено/);
  });
  await test('actual worker matches remaining modes, legacy wrinkles and protected donor sampling',async()=>{
