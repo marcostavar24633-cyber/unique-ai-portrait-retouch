@@ -251,3 +251,11 @@ $('performancePanel').addEventListener('toggle',()=>{if($('performancePanel').op
 
 function skinMetricLimit(){const memory=Number(navigator.deviceMemory)||4;return memory<=2?25000:memory<=4?50000:100000}
 function storeBoundedMetric(cache,key,value,limit){if(!cache.has(key)&&cache.size>=limit){const remove=Math.max(1,Math.ceil(limit/10));for(let i=0;i<remove&&cache.size;i++)cache.delete(cache.keys().next().value)}cache.set(key,value)}
+
+const offlineBase='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.22-rc.20250304/';
+const offlineModel='https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task';
+const offlineAssets=[offlineBase+'vision_bundle.mjs',offlineModel,...['internal','nosimd_internal'].flatMap(k=>['js','wasm'].map(ext=>offlineBase+'wasm/vision_wasm_'+k+'.'+ext))];
+function offlineAssetsReady(flags){return flags.length===6&&flags.every(v=>v===true)}
+async function checkOfflineModel(){const status=$('offlineModelStatus');try{const cache=await caches.open('retouch-model-mediapipe-20250304-v1');const flags=await Promise.all(offlineAssets.map(async u=>!!(await cache.match(u))));const ready=offlineAssetsReady(flags);status.textContent=ready?'Все 6 компонентов модели сохранены.':'Сохранено '+flags.filter(Boolean).length+' из 6 компонентов';return ready}catch(e){status.textContent='Кеш модели недоступен';return false}}
+$('offlinePrepare').onclick=async()=>{const button=$('offlinePrepare'),status=$('offlineModelStatus');button.disabled=true;try{const cache=await caches.open('retouch-model-mediapipe-20250304-v1');let done=0;for(const url of offlineAssets){if(!(await cache.match(url))){const response=await fetch(url,{mode:'cors',credentials:'omit'});if(!response.ok)throw Error('HTTP '+response.status);await cache.put(url,response)}status.textContent='Загружено '+(++done)+' из 6 компонентов'}await checkOfflineModel()}catch(e){status.textContent='Подготовка не завершена: '+e.message}finally{button.disabled=false}};
+$('offlineCheck').onclick=checkOfflineModel;
