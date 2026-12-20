@@ -26,7 +26,7 @@ const context=vm.createContext({
  performance, queueAutosave(){},cancelScheduledRender(){},updateActiveTool(){},recordRenderTime(){},enhanceWeight:()=>1,
  cachedSkinMetric:()=>1,cachedWrinkleWeight:()=>0.5,cachedWrinkleContrast:()=>21,pigmentDetail:()=>false,darkDetail:()=>false,textureRetention:()=>1
 });
-const helpers=['retouchBufferNeeds','composeRetouch','auditComposite','pigmentDetail','applyFrequencyPixel','frequencyNaturalTexture','adaptiveWrinkleWeight','directionalWrinkleLift','retouchEdgeWeight','autoEnhanceMaskWeight','paintChangeMap','frequencyRadius','getRgbFrequencyLow','buildRgbFrequencyLow','frequencyChannelDelta','frequencyTextureWeight','frequencySelectiveWeight','render'];
+const helpers=['retouchBufferNeeds','composeRetouch','auditComposite','pigmentDetail','applyFrequencyPixel','frequencyNaturalTexture','adaptiveWrinkleWeight','directionalWrinkleLift','retouchEdgeWeight','autoEnhanceMaskWeight','paintChangeMap','drawRetouchPreview','frequencyRadius','getRgbFrequencyLow','buildRgbFrequencyLow','frequencyChannelDelta','frequencyTextureWeight','frequencySelectiveWeight','render'];
 vm.runInContext('let rgbFrequencySource=null,rgbFrequencyLow=null,rgbFrequencyRadius=0;'+helpers.map(k=>line(k)).join('\n')+'\nlet builds=0;const actualBuild=buildRgbFrequencyLow;buildRgbFrequencyLow=(...args)=>{builds++;return actualBuild(...args)};',context);
 const run = code=>vm.runInContext(code,context);
 const checks=[];
@@ -90,6 +90,7 @@ test('change map preview uses actual differences without modifying exported imag
 test('mask button exits curtain mode and shows actual mask instead of hidden active toggle',()=>{
  const start=source.indexOf("$('maskView').onclick="),end=source.indexOf(";$('strength').oninput",start);assert.ok(start>=0&&end>start);
  const controls=new Map(),el=k=>{if(!controls.has(k))controls.set(k,{setAttribute(){}});return controls.get(k)};
- const c=vm.createContext({$:el,original:{},down:false,showMask:true,showChangeMap:false,compare:true,showBefore:false,render(){}});vm.runInContext(source.slice(start,end),c);el('maskView').onclick();assert.equal(c.compare,false);assert.equal(c.showMask,true);assert.equal(el('compareControls').hidden,true);el('maskView').onclick();assert.equal(c.showMask,false);
+ const c=vm.createContext({$:el,original:{},down:false,showMask:true,showChangeMap:false,compare:true,showBefore:false,renderViewOnly(){}});vm.runInContext(source.slice(start,end),c);el('maskView').onclick();assert.equal(c.compare,false);assert.equal(c.showMask,true);assert.equal(el('compareControls').hidden,true);el('maskView').onclick();assert.equal(c.showMask,false);
 });
+test('view-only redraw never runs pixel calculation or cancels pending work',()=>{let calls=0;const controls=new Map(),el=k=>{if(!controls.has(k))controls.set(k,{setAttribute(){}});return controls.get(k)};const c=vm.createContext({$:el,original:{},after:{},showBefore:false,compare:false,showMask:true,showIdentity:false,updateActiveTool(){},drawRetouchPreview(){calls++},scheduleRender(){throw Error('unexpected recalculation')}});vm.runInContext(line('renderViewOnly'),c);assert.equal(vm.runInContext('renderViewOnly()',c),true);assert.equal(calls,1)});
 console.log(checks.length+' checks passed');
