@@ -3,7 +3,7 @@ const source=fs.readFileSync(require('node:path').join(__dirname,'../app.js'),'u
 function fn(name){const start=source.indexOf('function '+name+'(');assert.ok(start>=0,name);const end=source.indexOf('\n',start);return source.slice(start,source.slice(start,end).endsWith('}')?end:source.indexOf('\n}',start)+2)}
 const c=vm.createContext({});
 const zoneLine=source.split('\n').find(l=>l.startsWith('const zones='));
-vm.runInContext(zoneLine+'\n'+['validFaceGeometry','faceLocalFrame','framePoint','frameCoordinates','faceZoneAreas','zonePixelBounds','buildZoneCandidates','applyZoneCandidates','zoneMaskWeight','skinChroma','skinMaskConfidence','sampleSkinProfile','upperFaceWeight','insideForehead','underEyeWeight'].map(fn).join('\n'),c);
+vm.runInContext(zoneLine+'\n'+['validFaceGeometry','faceLocalFrame','framePoint','frameCoordinates','faceZoneAreas','zonePixelBounds','buildZoneCandidates','applyZoneCandidates','zoneMaskWeight','skinChroma','skinMaskConfidence','sampleSkinProfileStrict','sampleSkinProfileWide','sampleSkinProfile','upperFaceWeight','insideForehead','underEyeWeight'].map(fn).join('\n'),c);
 const w=256,h=256;
 function fixture(angle=0){
  const xy=Array.from({length:468},(_,i)=>[128+70*Math.cos(i/468*Math.PI*2),128+90*Math.sin(i/468*Math.PI*2)]);
