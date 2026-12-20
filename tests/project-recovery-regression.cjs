@@ -27,7 +27,7 @@ async function asyncTest(name,f){await f();count++;console.log('PASS',name)}
  await asyncTest('failed import and slower old import cannot replace active project',async()=>{
   const status={},jobs=new Map(),installs=[];
   const x=vm.createContext({$:()=>status,down:false,original:null,layers:[],mask:new Float32Array(),confirm:()=>true,saveQueue:Promise.resolve(),decodePhoto:file=>new Promise((resolve,reject)=>jobs.set(file,{resolve,reject})),installProject:next=>installs.push(next),scanIdentity(){}});
-  vm.runInContext('let projectLoadEpoch=0;async '+fn('openPhoto'),x);
+  vm.runInContext('let projectLoadEpoch=0,projectLoading=false;async '+fn('openPhoto'),x);
   const a=vm.runInContext('openPhoto("old")',x);await new Promise(r=>setImmediate(r));
   const b=vm.runInContext('openPhoto("new")',x);await new Promise(r=>setImmediate(r));
   jobs.get('new').resolve('new');await b;jobs.get('old').resolve('old');await a;assert.deepEqual(installs,['new']);
@@ -35,7 +35,7 @@ async function asyncTest(name,f){await f();count++;console.log('PASS',name)}
  });
  await asyncTest('save queue serializes operations and reports allocation errors',async()=>{
   const waits=[],statuses={},image={width:1,height:1,data:new Uint8ClampedArray(4)};
-  const x=vm.createContext({original:image,down:false,mask:new Float32Array(1),layers:[],cloneSource:null,cloneOffset:null,structuredClone,Uint8ClampedArray,Float32Array,captureProjectSettings:()=>({}),projectDB:async()=>({close(){}}),writeProjectRecord:(db,slot,data)=>new Promise(resolve=>waits.push({slot,data,resolve})),$:id=>statuses[id]??(statuses[id]={})});
+  const x=vm.createContext({original:image,down:false,mask:new Float32Array(1),layers:[],cloneSource:null,cloneOffset:null,structuredClone,Uint8ClampedArray,Float32Array,captureProjectSettings:()=>({}),recordSavedSession(){},projectDB:async()=>({close(){}}),writeProjectRecord:(db,slot,data)=>new Promise(resolve=>waits.push({slot,data,resolve})),$:id=>statuses[id]??(statuses[id]={})});
   vm.runInContext('let saveQueue=Promise.resolve();'+fn('saveProject'),x);
   const a=vm.runInContext('saveProject("latest")',x),b=vm.runInContext('saveProject("backup")',x);await new Promise(r=>setImmediate(r));assert.equal(waits.length,1);waits[0].resolve();await new Promise(r=>setImmediate(r));assert.equal(waits.length,2);assert.equal(waits[1].slot,'backup');waits[1].resolve();assert.equal(await a,true);assert.equal(await b,true);
   x.structuredClone=()=>{throw Error('allocation')};assert.equal(await vm.runInContext('saveProject()',x),false);assert.match(statuses.projectStatus.textContent,/Ошибка сохранения/);
