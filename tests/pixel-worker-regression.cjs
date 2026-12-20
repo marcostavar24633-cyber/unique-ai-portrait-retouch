@@ -246,5 +246,15 @@ function reply(f,w=f.created.at(-1),data=new Uint8ClampedArray(f.ctx.original.da
   assert.equal(c.measureWrinkleEffect(a,b,[0,0,0,0],4,1).reduction,null);
   assert.equal(c.measureWrinkleEffect(a,a,mask,4,1).reduction,0);
  });
+ await test('texture retention distinguishes unchanged detail and flattened texture',()=>{
+  const c=vm.createContext({});vm.runInContext(fn('measureTextureEffect'),c);
+  const rgba=values=>Uint8ClampedArray.from(values.flatMap(v=>[v,v,v,255]));
+  const a=rgba([100,100,100,100,140,100,100,100,100]),b=rgba(Array(9).fill(100)),half=rgba([100,100,100,100,120,100,100,100,100]),mask=Array(9).fill(1);
+  assert.equal(c.measureTextureEffect(a,a,mask,3,3).retention,100);
+  assert.equal(c.measureTextureEffect(a,b,mask,3,3).retention,0);
+  assert.equal(c.measureTextureEffect(a,half,mask,3,3).retention,50);
+  assert.equal(c.measureTextureEffect(b,b,mask,3,3).retention,null);
+  assert.equal(c.measureTextureEffect(a,b,Array(9).fill(0),3,3).sampled,0);
+ });
  console.log(n+' checks passed');
 })().catch(e=>{console.error(e);process.exitCode=1});
