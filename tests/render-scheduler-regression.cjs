@@ -3,7 +3,7 @@ const source=fs.readFileSync(require('node:path').join(__dirname,'../app.js'),'u
 function fn(name){const start=source.indexOf('function '+name+'(');assert.ok(start>=0,name);const end=source.indexOf('\n',start);return source.slice(start,source.slice(start,end).endsWith('}')?end:source.indexOf('\n}',start)+2)}
 let n=0;function test(name,check){check();n++;console.log('PASS',name)}
 const tasks=new Map(),cancelled=[],calls=[];let next=0;
-const context=vm.createContext({requestAnimationFrame:f=>{const id=next++;tasks.set(id,f);return id},cancelAnimationFrame:id=>cancelled.push(id),render:()=>calls.push('render'),refreshCurtain:()=>calls.push('curtain')});
+const context=vm.createContext({requestAnimationFrame:f=>{const id=next++;tasks.set(id,f);return id},cancelAnimationFrame:id=>cancelled.push(id),renderInteractive:()=>calls.push('render'),cancelFilterJob:()=>{},refreshCurtain:()=>calls.push('curtain')});
 const run=s=>vm.runInContext(s,context);
 run('let scheduledRender=null,scheduledCurtain=null;'+['makeRenderScheduler','scheduleRender','scheduleCurtain','cancelScheduledRender'].map(fn).join('\n'));
 function fire(id){const f=tasks.get(id);assert.ok(f);tasks.delete(id);f()}
