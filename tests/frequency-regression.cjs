@@ -47,4 +47,20 @@ test('tone-only frequency operation skips RGB blur for new source',()=>{const bu
 test('pigment lock is persisted in project settings',()=>{el('pigmentLock').checked=true;context.settings=run('captureProjectSettings()');el('pigmentLock').checked=false;run('restoreProjectSettings(settings)');assert.equal(el('pigmentLock').checked,true)});
 test('empty mask on fresh source does not allocate correction or tone buffers',()=>{context.base=null;context.tone=null;context.mask.fill(0);el('mode').value='frequency';el('tone').value='100';el('strength').value='80';assert.equal(run('render()'),true);assert.equal(context.base,null);assert.equal(context.tone,null)});
 test('zero strength on fresh source does not allocate buffers even with mask',()=>{context.mask[10]=1;el('mode').value='wrinkle';el('adaptiveWrinkle').checked=false;el('strength').value='0';assert.equal(run('render()'),true);assert.equal(context.base,null);assert.equal(context.tone,null)});
+test('protected active pixels skip expensive per-pixel analysis',()=>{
+ context.mask.fill(0);context.mask[10]=1;context.identitySource=context.original;context.identityGuard=(x,y)=>y*w+x===10;
+ el('mode').value='frequency';el('strength').value='80';el('texture').value='30';el('tone').value='0';el('pigmentLock').checked=true;
+ context.cachedSkinMetric=()=>{throw Error('protected pixel analyzed')};
+ assert.equal(run('render()'),true);assert.deepEqual(Array.from(context.after.data),Array.from(pixels));
+ context.identityGuard=null;el('pigmentLock').checked=false;context.cachedSkinMetric=()=>1;
+});
+test('visible layers cannot override protected pixel or alpha despite early guard',()=>{
+ context.mask.fill(0);context.mask[10]=1;context.identitySource=context.original;context.identityGuard=(x,y)=>y*w+x===10;
+ context.layers=[{visible:true,opacity:1,indices:[10,11],deltas:[20,20,20,10,10,10]}];el('strength').value='80';
+ assert.equal(run('render()'),true);
+ for(let k=0;k<4;k++)assert.equal(context.after.data[10*4+k],pixels[10*4+k]);
+ for(let k=0;k<3;k++)assert.equal(context.after.data[11*4+k],pixels[11*4+k]+10);
+ assert.equal(context.after.data[11*4+3],pixels[11*4+3]);
+ context.layers=[];context.identityGuard=null;
+});
 console.log(checks.length+' checks passed');
