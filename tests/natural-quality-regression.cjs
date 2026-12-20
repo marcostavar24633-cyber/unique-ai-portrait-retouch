@@ -54,3 +54,6 @@ test('masked impact excludes outside pixels and measures weak and chromatic edit
  c.b[0]=130;c.b[1]=70;q=run('maskedImpact(a,b,m)');assert.equal(q.meanRGB,10);assert.equal(q.weak,false);
 });
 console.log(tests.length+' checks passed');
+
+run(fn('autoEnhanceMaskWeight'));
+test('auto mask preserves zero and full weight without double feathering',()=>{assert.equal(run('autoEnhanceMaskWeight(0)'),0);assert.equal(run('autoEnhanceMaskWeight(1)'),1);for(let i=1;i<100;i++){const a=i/100,v=run('autoEnhanceMaskWeight('+a+')');assert.ok(v>=a&&v<=1&&v<=a*1.125)}const worker=fs.readFileSync(require('node:path').join(__dirname,'../filter-worker.js'),'utf8');assert.ok(worker.includes(fn('autoEnhanceMaskWeight')))});
