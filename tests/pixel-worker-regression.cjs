@@ -94,7 +94,7 @@ function reply(f,w=f.created.at(-1),data=new Uint8ClampedArray(f.ctx.original.da
    {...common,mode:'frequency',radius:2,frequencyWrinkles:false,pigmentLock:false,naturalLock:false},
    {...common,mode:'frequency',radius:2,frequencyWrinkles:true,texture:100},
    {...common,mode:'frequency',radius:2,frequencyWrinkles:false,tone:0,textureLock:false},
-   {...common,mode:'autoEnhance',weights,face,spots:true,redness:true},
+   {...common,mode:'autoEnhance',weights:{...weights,depth:1.6},face,spots:true,redness:true},
    {...common,mode:'autoEnhance',weights,face:null,spots:false,redness:false}
   ];
   const thread=new Thread("const {parentPort}=require('node:worker_threads');global.self={postMessage:(v,t)=>parentPort.postMessage(v,t)};"+worker+"\nparentPort.on('message',data=>self.onmessage({data}));",{eval:true});
