@@ -747,7 +747,7 @@ function frequencySelectiveWeight(texture,retention,score){return frequencyTextu
 $('frequencyWrinkles').onchange=()=>{if(original&&$('mode').value==='frequency')scheduleRender();else queueAutosave()};
 
 
-const APP_CACHE='retouch-v96',APP_SHELL=['./','./index.html','./app.js','./manifest.webmanifest','./icon.svg'];
+const APP_CACHE='retouch-v107',APP_SHELL=['./','./index.html','./app.js','./filter-worker.js','./manifest.webmanifest','./icon.svg'];
 let pwaRegistration=null,pwaUpdating=false,pwaActivated=false,pwaActivationRequested=false,pwaUpdateSnapshot=null,pwaActivateTimer=null;
 function recordSavedSession(source){try{localStorage.setItem('retouch-session-v1',JSON.stringify({w:source.width,h:source.height,savedAt:Date.now()}))}catch(e){}}
 function readSessionMarker(){try{const m=JSON.parse(localStorage.getItem('retouch-session-v1')||'null');return m&&validImageSize(m.w,m.h)&&Number.isFinite(m.savedAt)?m:null}catch(e){return null}}
@@ -760,7 +760,7 @@ function matchesUpdateSnapshot(snapshot,current){
  return snapshot.layers.every((a,i)=>{const b=current.layers[i];return a.name===b.name&&a.visible===b.visible&&(a.opacity??1)===(b.opacity??1)&&equalPixels(a.indices,b.indices)&&equalPixels(a.deltas,b.deltas)});
 }
 function currentUpdateState(){return {source:original,mask,layers,cloneSource,cloneOffset,settings:captureProjectSettings()}}
-function pwaStatus(message){$('pwaStatus').textContent=message}
+function pwaStatus(message){$('pwaStatus').textContent=message;if(typeof diagnosticEvent==='function')diagnosticEvent('pwa-update',{message})}
 function refreshUpdateButton(){const available=!!pwaRegistration?.waiting||pwaActivated;$('pwaApply').disabled=pwaUpdating||!available;$('pwaApply').hidden=!available}
 function finishPwaUpdate(message){clearTimeout(pwaActivateTimer);pwaActivateTimer=null;pwaUpdating=false;pwaActivationRequested=false;pwaUpdateSnapshot=null;document.body.inert=false;refreshUpdateButton();if(message)pwaStatus(message)}
 function reloadUpdatedApp(){
@@ -781,6 +781,8 @@ async function applyPwaUpdate(){
   pwaActivationRequested=true;waiting.postMessage({type:'RETOUCH_ACTIVATE_UPDATE'});
  }catch(e){finishPwaUpdate('Ошибка обновления: '+(e.message||'неизвестная ошибка'))}
 }
+let pwaChecking=false;
+async function autoPwaUpdate(){if(document.hidden||pwaUpdating||pwaChecking||!pwaRegistration||!navigator.onLine)return;if(!pwaRegistration.waiting&&!pwaActivated){pwaChecking=true;try{await pwaRegistration.update()}catch(e){pwaStatus('Автопроверка недоступна')}finally{pwaChecking=false}}if((pwaRegistration.waiting||pwaActivated)&&!down&&!projectLoading&&!autoZoneBusy&&!pixelJob&&!$('save').disabled&&!$('autoEnhance').disabled&&!$('oneTouch').disabled)await applyPwaUpdate()}
 async function checkPwaUpdate(){
  if(!pwaRegistration){pwaStatus('Обновление недоступно: Service Worker ещё не зарегистрирован.');return}
  try{pwaStatus('Проверка обновлений…');await pwaRegistration.update();refreshUpdateButton();pwaStatus(pwaRegistration.waiting||pwaActivated?'Новая версия готова к безопасному перезапуску.':pwaRegistration.installing?'Новая версия загружается…':'Ожидающего обновления нет.')}
@@ -793,7 +795,7 @@ async function checkPwaDiagnostics(){
  const marker=readSessionMarker();if(marker)parts.push('Последняя отметка сохранения: '+marker.w+'×'+marker.h+' · '+new Date(marker.savedAt).toLocaleString());
  status.textContent=parts.join(' · ');
 }
-function watchPwaWorker(worker){if(!worker)return;worker.addEventListener('statechange',()=>{if(worker.state==='installed'&&navigator.serviceWorker.controller){refreshUpdateButton();pwaStatus('Новая версия загружена. Сохраните проект и обновите приложение.')}else if(worker.state==='redundant')pwaStatus('Установка обновления не завершена. Повторите проверку.')})}
+function watchPwaWorker(worker){if(!worker)return;worker.addEventListener('statechange',()=>{if(worker.state==='installed'&&navigator.serviceWorker.controller){refreshUpdateButton();pwaStatus('Новая версия загружена. Ожидается безопасное обновление.');void autoPwaUpdate()}else if(worker.state==='redundant')pwaStatus('Установка обновления не завершена. Повторите проверку.')})}
 async function initPwa(){
  try{$('autoSave').checked=localStorage.getItem('retouch-autosave-v1')==='true'}catch(e){}
  const marker=readSessionMarker();if(marker)$('projectStatus').textContent='Есть отметка предыдущей сессии. Нажмите «Восстановить».';
@@ -802,7 +804,7 @@ async function initPwa(){
  window.addEventListener('online',()=>void checkPwaDiagnostics());window.addEventListener('offline',()=>void checkPwaDiagnostics());
  if(!('serviceWorker'in navigator)){pwaStatus('Service Worker не поддерживается.');return}
  let hadController=!!navigator.serviceWorker.controller;navigator.serviceWorker.addEventListener('controllerchange',()=>{const wasControlled=hadController;hadController=!!navigator.serviceWorker.controller;if(wasControlled&&hadController){pwaActivated=true;if(pwaUpdating&&pwaActivationRequested)reloadUpdatedApp();else{refreshUpdateButton();pwaStatus('Новая версия активна. Перезапустите приложение после сохранения.')}}});
- try{pwaRegistration=await navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'});pwaRegistration.addEventListener('updatefound',()=>watchPwaWorker(pwaRegistration.installing));watchPwaWorker(pwaRegistration.installing);refreshUpdateButton();pwaStatus(pwaRegistration.waiting?'Новая версия готова.':'Обновления проверяются браузером.')}
+ try{pwaRegistration=await navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'});pwaRegistration.addEventListener('updatefound',()=>watchPwaWorker(pwaRegistration.installing));watchPwaWorker(pwaRegistration.installing);refreshUpdateButton();pwaStatus(pwaRegistration.waiting?'Новая версия готова.':'Обновления проверяются браузером.');setInterval(()=>void autoPwaUpdate(),60000);document.addEventListener('visibilitychange',()=>void autoPwaUpdate());window.addEventListener('online',()=>void autoPwaUpdate());void autoPwaUpdate()}
  catch(e){pwaStatus('Регистрация Service Worker не удалась: '+(e.message||'неизвестная ошибка'))}
 }
 void initPwa();
@@ -810,6 +812,6 @@ void initPwa();
 const diagnosticKey='retouch-diagnostics-v1';let diagnosticEvents=[],diagnosticActive=false;
 try{diagnosticEvents=JSON.parse(localStorage.getItem(diagnosticKey)||'[]');if(!Array.isArray(diagnosticEvents))diagnosticEvents=[]}catch(e){}
 function diagnosticEvent(type,details={}){if(!diagnosticActive)return;const previous=diagnosticEvents.at(-1);if(type==='audit'&&previous?.type==='audit'&&Object.keys(details).every(k=>previous[k]===details[k]))return;diagnosticEvents.push({time:new Date().toISOString(),type,...details});diagnosticEvents=diagnosticEvents.slice(-500);try{localStorage.setItem(diagnosticKey,JSON.stringify(diagnosticEvents))}catch(e){}const out=document.getElementById('diagCount');if(out)out.textContent='Событий: '+diagnosticEvents.length}
-function diagnosticReport(){return JSON.stringify({version:'0.1.106',events:diagnosticEvents},null,2)}
-function initDiagnostic(){const el=id=>document.getElementById(id);el('diagStart').onclick=()=>{diagnosticActive=true;diagnosticEvent('start',{layout:document.documentElement.dataset.layout||'auto',controlled:!!navigator.serviceWorker?.controller});el('diagState').textContent='Запись включена'};el('diagStop').onclick=()=>{diagnosticEvent('stop');diagnosticActive=false;el('diagState').textContent='Запись остановлена'};el('diagCopy').onclick=async()=>{try{await navigator.clipboard.writeText(diagnosticReport());el('diagState').textContent='Отчёт скопирован'}catch(e){el('diagState').textContent='Используйте скачивание'}};el('diagDownload').onclick=()=>{const url=URL.createObjectURL(new Blob([diagnosticReport()],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='retouch-diagnostics.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};el('diagCount').textContent='Событий: '+diagnosticEvents.length;document.addEventListener('click',e=>{const target=e.target.closest('button');if(target?.id&&!target.id.startsWith('diag'))diagnosticEvent('click',{id:target.id})},true);window.addEventListener('error',e=>diagnosticEvent('error',{message:String(e.message||'resource error').slice(0,200)}));window.addEventListener('unhandledrejection',e=>diagnosticEvent('rejection',{name:e.reason?.name||'Error'}))}
+function diagnosticReport(){return JSON.stringify({version:'0.1.107',events:diagnosticEvents},null,2)}
+function initDiagnostic(){const el=id=>document.getElementById(id);el('diagStart').onclick=()=>{diagnosticEvents=[];diagnosticActive=true;diagnosticEvent('start',{layout:document.documentElement.dataset.layout||'auto',controlled:!!navigator.serviceWorker?.controller});el('diagState').textContent='Запись включена'};el('diagStop').onclick=()=>{diagnosticEvent('stop');diagnosticActive=false;el('diagState').textContent='Запись остановлена'};el('diagCopy').onclick=async()=>{try{await navigator.clipboard.writeText(diagnosticReport());el('diagState').textContent='Отчёт скопирован'}catch(e){el('diagState').textContent='Используйте скачивание'}};el('diagDownload').onclick=()=>{const url=URL.createObjectURL(new Blob([diagnosticReport()],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='retouch-diagnostics.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};el('diagCount').textContent='Событий: '+diagnosticEvents.length;document.addEventListener('click',e=>{const target=e.target.closest('button');if(target?.id&&!target.id.startsWith('diag'))diagnosticEvent('click',{id:target.id})},true);window.addEventListener('error',e=>diagnosticEvent('error',{message:String(e.message||'resource error').slice(0,200)}));window.addEventListener('unhandledrejection',e=>diagnosticEvent('rejection',{name:e.reason?.name||'Error'}))}
 initDiagnostic();
