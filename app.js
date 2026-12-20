@@ -24,6 +24,7 @@ async function detectPortrait(input){
 }
 
 function makeProtection(points,w,h,b){
+ if(!validFaceGeometry(points,w,h,b))throw Error('Недостоверные координаты лица: автоматическая защита не подтверждена');
  const groups=[[33,133,159,145,160,144,158,153],[362,263,386,374,385,380,387,373],[70,63,105,66,107,55,65,52,53,46],[336,296,334,293,300,285,295,282,283,276],[61,291,0,17,13,14,78,308],[1,2,98,327,168,4]];
  const pad=Math.max(2,b.width*.025);
  const contours=[[33,7,163,144,145,153,154,155,133,173,157,158,159,160,161,246],[362,382,381,380,374,373,390,249,263,466,388,387,386,385,384,398],[61,146,91,181,84,17,314,405,321,375,291,409,270,269,267,0,37,39,40,185]].map(ids=>ids.map(i=>[points[i].x*w,points[i].y*h]));
@@ -279,3 +280,5 @@ function analyzeColorNoise(d,w,h,step=1){let n=0,r=0,g=0,b=0,flat=0,residual=0;c
 $('analyzeColorNoise').onclick=()=>{const out=$('colorNoiseDiagnosis');if(!original){out.textContent='Загрузите фотографию';return}const v=analyzeColorNoise(original.data,original.width,original.height,Math.max(1,Math.ceil(Math.sqrt(original.width*original.height/200000))));out.textContent='Средние RGB: '+[v.r,v.g,v.b].map(x=>x.toFixed(1)).join(' / ')+' · индекс высокочастотных отклонений: '+(v.noiseProxy===null?'недостаточно данных':v.noiseProxy.toFixed(2))+' · однородных проб: '+v.flat+' · не является точной оценкой шума или баланса белого.'};
 
 function protectedContour(poly,x,y,pad){let inside=false;for(let i=0,j=poly.length-1;i<poly.length;j=i++){const [a,b]=poly[i],[c,d]=poly[j];if((b>y)!==(d>y)&&x<(c-a)*(y-b)/(d-b)+a)inside=!inside;const dx=c-a,dy=d-b,t=Math.max(0,Math.min(1,((x-a)*dx+(y-b)*dy)/(dx*dx+dy*dy||1)));if((x-a-t*dx)**2+(y-b-t*dy)**2<=pad*pad)return true}return inside}
+
+function validFaceGeometry(points,w,h,b){if(!Array.isArray(points)||points.length<468||!Number.isFinite(w)||!Number.isFinite(h)||w<=0||h<=0||!b)return false;if(![b.x,b.y,b.width,b.height].every(Number.isFinite)||b.width<48||b.height<48||b.x<0||b.y<0||b.x+b.width>w+0.001||b.y+b.height>h+0.001)return false;for(const p of points.slice(0,468)){if(!p||!Number.isFinite(p.x)||!Number.isFinite(p.y)||p.x<0||p.x>1||p.y<0||p.y>1)return false}const distance=(a,b)=>Math.hypot((points[a].x-points[b].x)*w,(points[a].y-points[b].y)*h);return distance(33,263)>=b.width*.15&&distance(10,152)>=b.height*.5}
