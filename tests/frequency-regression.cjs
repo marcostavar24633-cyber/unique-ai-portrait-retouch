@@ -63,4 +63,22 @@ test('visible layers cannot override protected pixel or alpha despite early guar
  assert.equal(context.after.data[11*4+3],pixels[11*4+3]);
  context.layers=[];context.identityGuard=null;
 });
+test('compare renderer avoids allocating an extra image buffer',()=>{
+ let allocations=0,draws=[];const previous=context.ImageData,ctx=context.ctx;
+ context.ImageData=class extends previous{constructor(...a){super(...a);allocations++}};
+ context.ctx={putImageData:(...a)=>draws.push(a)};context.drawCurtain=()=>{};run(line('refreshCurtain'));
+ context.compare=true;el('compareRange').value='50';context.mask.fill(0);context.mask[10]=1;
+ assert.equal(run('render()'),true);assert.equal(allocations,1);assert.equal(draws.length,2);
+ assert.equal(draws[0][0],context.original);assert.equal(draws[1][0],context.after);
+ context.compare=false;context.ctx=ctx;context.ImageData=previous;
+});
+test('overlapping preview overlays share one scratch image without modifying export pixels',()=>{
+ let allocations=0,drawn;const previous=context.ImageData,ctx=context.ctx;
+ context.ImageData=class extends previous{constructor(...a){super(...a);allocations++}};
+ context.ctx={putImageData:im=>drawn=im};context.showMask=true;context.showIdentity=true;context.identitySource=context.original;context.identityGuard=(x,y)=>x===0;context.identityMap=null;
+ el('intensityMap').checked=true;context.intensityColor=()=>[255,0,0];context.mask.fill(0);context.mask[10]=1;
+ assert.equal(run('render()'),true);assert.equal(allocations,2);assert.notEqual(drawn,context.after);assert.notEqual(drawn,context.original);
+ assert.equal(run('auditComposite(original.data,after.data,mask,c.width,c.height,identityGuard).ok'),true);
+ context.showMask=false;context.showIdentity=false;context.identityGuard=null;el('intensityMap').checked=false;context.ctx=ctx;context.ImageData=previous;
+});
 console.log(checks.length+' checks passed');
