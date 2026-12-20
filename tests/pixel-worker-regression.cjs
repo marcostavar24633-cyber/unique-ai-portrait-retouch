@@ -234,5 +234,9 @@ function reply(f,w=f.created.at(-1),data=new Uint8ClampedArray(f.ctx.original.da
   assert.deepEqual([...layers[0].indices],[0,1]);
   assert.equal(c.excludeRetouchedCandidates(candidates,layers),0);
  });
+ await test('wrinkle contrast bands handle boundaries and invalid measurements',()=>{
+  const c=vm.createContext({});vm.runInContext(fn('wrinkleDepthBand'),c);
+  for(const [value,expected] of [[NaN,'none'],[Infinity,'none'],[-1,'none'],[3,'none'],[3.01,'fine'],[8.99,'fine'],[9,'medium'],[17.99,'medium'],[18,'deep'],[40,'deep']])assert.equal(c.wrinkleDepthBand(value),expected);
+ });
  console.log(n+' checks passed');
 })().catch(e=>{console.error(e);process.exitCode=1});
