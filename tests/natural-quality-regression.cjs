@@ -6,9 +6,11 @@ function fn(name){const start=source.indexOf('function '+name+'(');assert.ok(sta
 const c=vm.createContext({});
 const run=s=>vm.runInContext(s,c);
 run(['pigmentDetail','frequencyChannelDelta','frequencyNaturalTexture','applyFrequencyPixel','qualityMetrics','maskedImpact'].map(fn).join('\n'));
+run(fn('naturalBounds'));
 const tests=[];
 function test(name,check){check();tests.push(name);console.log('PASS',name)}
 const w=11,h=11,p=60;
+test('natural bounds allow broad bilateral grooves but not flat skin',()=>{c.d=new Uint8ClampedArray(11*11*4);for(let y=0;y<11;y++)for(let x=0;x<11;x++){const v=Math.abs(y-5)<=2?100:130;c.d.set([v,v,v,255],(y*11+x)*4)}assert.ok(run('naturalBounds(d,11,11,60)[1]')>15);c.d.fill(100);assert.equal(run('naturalBounds(d,11,11,60)[1]'),0)});
 function field(f){const d=new Uint8ClampedArray(w*h*4);for(let y=0;y<h;y++)for(let x=0;x<w;x++)d.set(f(x-5,y-5),(y*w+x)*4);return d}
 function pigment(f){c.d=field(f);return run('pigmentDetail(d,11,11,60)')}
 test('compact chromatic detail recognized independently of complexion',()=>{
