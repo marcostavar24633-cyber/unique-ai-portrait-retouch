@@ -112,7 +112,7 @@ function buildTone(d,w,h){
  for(let x=0;x<w;x++){let sum=0;for(let j=-r;j<=r;j++)sum+=tmp[Math.max(0,Math.min(h-1,j))*w+x];for(let y=0;y<h;y++){low[y*w+x]=sum/(2*r+1);sum+=tmp[Math.min(h-1,y+r+1)*w+x]-tmp[Math.max(0,y-r)*w+x]}}
  for(let y=0;y<h;y++)for(let x=0;x<w;x++){let p=y*w+x,a=low[y*w+Math.max(0,x-r)],b=low[y*w+Math.min(w-1,x+r)],c=low[Math.max(0,y-r)*w+x],e=low[Math.min(h-1,y+r)*w+x];tmp[p]=Math.max(-12,Math.min(12,(a+b+c+e)/4-low[p]))}return tmp;
 }
-$('mode').onchange=render;
+$('mode').onchange=scheduleRender;
 
 function healSample(data,mask,w,h,p,r){
  const x=p%w,y=Math.floor(p/w),sum=[0,0,0];let n=0;
@@ -487,6 +487,56 @@ $('offlineCheck').onclick=checkOfflineModel;
 
 $('offlineTest').onclick=async()=>{const button=$('offlineTest'),status=$('offlineModelStatus');button.disabled=true;try{if(!await checkOfflineModel())return;if(!navigator.serviceWorker?.controller){status.textContent='Перезапустите PWA для активации кеша';return}const input=document.createElement('canvas');input.width=128;input.height=128;input.getContext('2d').fillRect(0,0,128,128);status.textContent='Проверка запуска модели…';const faces=await detectPortrait(input);if(!Array.isArray(faces))throw Error('Некорректный результат');status.textContent=navigator.onLine?'Модель запущена. Для проверки офлайн отключите интернет и перезапустите PWA.':'Модель выполнила тест при отключённой сети.'}catch(e){status.textContent='Ошибка запуска модели: '+e.message}finally{button.disabled=false}};
 
+// A single short-lived worker prepares immutable source-dependent buffers.
+let filterJob=null,filterWorkerFailed=false;
+function interactiveFilterPlan(){
+ if(!original||!mask||!Number($('strength').value))return null;
+ const n=original.width*original.height,memory=Number(navigator.deviceMemory)||4;
+ const limit=memory<=2?4000000:memory<=4?12000000:24000000;
+ if(n<1000000||n>limit||!mask.some(v=>v>0))return null;
+ const mode=$('mode').value,needs=retouchBufferNeeds(mode,$('adaptiveWrinkle').checked,mode==='autoEnhance'&&$('autoCircles').checked&&enhanceFace?.source===original,Number($('tone').value));
+ const radius=mode==='frequency'&&Number($('texture').value)<100?frequencyRadius(original.width,original.height,Number($('frequencyScale').value)):0;
+ const plan={base:!!needs.base&&!base,tone:!!needs.tone&&!tone,radius:radius&&(!rgbFrequencyLow||rgbFrequencySource!==original||rgbFrequencyRadius!==radius)?radius:0};
+ return plan.base||plan.tone||plan.radius?plan:null;
+}
+function sameFilterPlan(a,b){return !!a&&!!b&&a.base===b.base&&a.tone===b.tone&&a.radius===b.radius}
+function validFilterResult(result,plan,n){
+ const valid=(data,count)=>data instanceof Float32Array&&data.length===count;
+ return result?.type==='filters'&&(!plan.base||valid(result.base,n))&&(!plan.tone||valid(result.tone,n))&&(!plan.radius||valid(result.frequency,n*3));
+}
+function cancelFilterJob(){const job=filterJob;filterJob=null;if(!job)return;clearTimeout(job.timer);job.worker.terminate()}
+function failFilterJob(job){if(filterJob!==job)return;const source=job.source;cancelFilterJob();filterWorkerFailed=true;if(source===original){render();$('status').textContent+=' · фоновая подготовка недоступна'}}
+function renderInteractive(){
+ if(!original||filterWorkerFailed||typeof Worker!=='function')return render();
+ const plan=interactiveFilterPlan();if(!plan)return render();
+ const source=original;
+ if(filterJob?.source===source&&sameFilterPlan(filterJob.plan,plan))return;
+ cancelFilterJob();
+ let job;
+ try{
+  const worker=new Worker('./filter-worker.js');
+  job={worker,source,plan,timer:null};filterJob=job;
+  if(plan.radius&&rgbFrequencyRadius!==plan.radius){rgbFrequencyLow=null;rgbFrequencySource=null;rgbFrequencyRadius=0}
+  worker.onmessage=e=>{
+   if(filterJob!==job)return;
+   if(original!==source){cancelFilterJob();return}
+   const result=e.data;
+   if(!validFilterResult(result,plan,source.width*source.height)){failFilterJob(job);return}
+   cancelFilterJob();
+   if(plan.base&&!base)base=result.base;
+   if(plan.tone&&!tone)tone=result.tone;
+   if(plan.radius){rgbFrequencyLow=result.frequency;rgbFrequencySource=source;rgbFrequencyRadius=plan.radius}
+   if(!down||!deferStrokeRender(source.width,source.height))renderInteractive();
+  };
+  worker.onerror=()=>failFilterJob(job);
+  worker.onmessageerror=()=>failFilterJob(job);
+  job.timer=setTimeout(()=>failFilterJob(job),45000);
+  const pixels=new Uint8ClampedArray(source.data);
+  worker.postMessage({pixels,width:source.width,height:source.height,plan},[pixels.buffer]);
+  queueAutosave();$('status').textContent='Подготовка фильтров в фоне…';
+ }catch(e){if(job)failFilterJob(job);else{filterWorkerFailed=true;render()}}
+}
+
 let scheduledRender=null,scheduledCurtain=null;
 function makeRenderScheduler(request,cancel,run){
  let pending=null,epoch=0;
@@ -496,9 +546,9 @@ function makeRenderScheduler(request,cancel,run){
   pending(){return pending!==null}
  };
 }
-function scheduleRender(){if(scheduledCurtain)scheduledCurtain.cancel();if(!scheduledRender)scheduledRender=makeRenderScheduler(requestAnimationFrame,cancelAnimationFrame,render);scheduledRender.schedule()}
+function scheduleRender(){if(scheduledCurtain)scheduledCurtain.cancel();if(!scheduledRender)scheduledRender=makeRenderScheduler(requestAnimationFrame,cancelAnimationFrame,renderInteractive);scheduledRender.schedule()}
 function scheduleCurtain(){if(scheduledRender?.pending())return;if(!scheduledCurtain)scheduledCurtain=makeRenderScheduler(requestAnimationFrame,cancelAnimationFrame,refreshCurtain);scheduledCurtain.schedule()}
-function cancelScheduledRender(){if(scheduledRender)scheduledRender.cancel();if(scheduledCurtain)scheduledCurtain.cancel()}
+function cancelScheduledRender(){if(scheduledRender)scheduledRender.cancel();if(scheduledCurtain)scheduledCurtain.cancel();cancelFilterJob()}
 
 function analyzeExposure(data,stride=1){let dark=0,bright=0,sum=0,n=0;for(let p=0;p<data.length/4;p+=stride){const i=p*4;if(data[i+3]===0)continue;const l=.299*data[i]+.587*data[i+1]+.114*data[i+2];sum+=l;n++;if(l<=16)dark++;if(l>=239)bright++}return {mean:n?sum/n:0,dark:n?100*dark/n:0,bright:n?100*bright/n:0,samples:n}}
 $('analyzePortrait').onclick=()=>{if(!original){$('portraitDiagnosis').textContent='Загрузите фотографию';return}const v=analyzeExposure(original.data,Math.max(1,Math.floor(original.data.length/4/200000)));$('portraitDiagnosis').textContent='Яркость: '+v.mean.toFixed(1)+' / 255 · глубокие тени: '+v.dark.toFixed(1)+'% · яркие участки: '+v.bright.toFixed(1)+'% · выборка: '+v.samples+' пикс. · анализ всего кадра, без изменения фото.'};
@@ -603,12 +653,12 @@ function applyFrequencyPixel(src,dst,p,low,tone,texture,alpha,preserveColor,natu
 }
 
 function frequencyRadius(w,h,scale){return Math.max(2,Math.min(48,Math.round(Math.min(w,h)/120*Math.max(.5,Math.min(2,Number.isFinite(scale)?scale/100:1)))))}
-$('frequencyScale').onchange=()=>{if(original&&$('mode').value==='frequency')render();else queueAutosave()};
+$('frequencyScale').onchange=()=>{if(original&&$('mode').value==='frequency')scheduleRender();else queueAutosave()};
 
 function frequencyTextureWeight(texture,retention){const t=Math.max(0,Math.min(1,texture)),r=Math.max(0,Math.min(1,retention));return 1-(1-t)*r}
 
 function frequencySelectiveWeight(texture,retention,score){return frequencyTextureWeight(texture,retention*Math.max(0,Math.min(1,score)))}
-$('frequencyWrinkles').onchange=()=>{if(original&&$('mode').value==='frequency')render();else queueAutosave()};
+$('frequencyWrinkles').onchange=()=>{if(original&&$('mode').value==='frequency')scheduleRender();else queueAutosave()};
 
 
 const APP_CACHE='retouch-v96',APP_SHELL=['./','./index.html','./app.js','./manifest.webmanifest','./icon.svg'];
