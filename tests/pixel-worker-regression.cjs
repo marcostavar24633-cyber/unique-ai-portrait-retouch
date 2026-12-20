@@ -308,5 +308,12 @@ function reply(f,w=f.created.at(-1),data=new Uint8ClampedArray(f.ctx.original.da
  assert.equal(c.acceptQualityRetry(e(20,50),e(20,null)),false);
  assert.equal(c.acceptQualityRetry(e(20,50),e(20,50)),false);
  });
+ await test('quality retry accepts, restores or reports failed rollback',()=>{
+ for(const [accept,results,expectedStrength,expectedOk,calls] of [[true,[true],48,true,1],[false,[true,true],60,true,2],[false,[false,true],60,true,2],[false,[false,false],60,false,2]]){
+ const controls={strength:{value:60},sv:{value:'60%'}},events=[];let count=0;
+ const c=vm.createContext({$:k=>controls[k],original:{data:[]},after:{data:[]},mask:[],c:{width:1,height:1},diagnosticActive:true,measureWrinkleEffect:()=>({}),measureTextureEffect:()=>({}),suggestQualityStrength:()=>48,acceptQualityRetry:()=>accept,render:()=>results[count++],diagnosticEvent:(type,details)=>events.push({type,...details})});
+ vm.runInContext(fn('runQualityRetry'),c);assert.equal(c.runQualityRetry(true),expectedOk);assert.equal(controls.strength.value,expectedStrength);assert.equal(count,calls);assert.equal(events[0].accepted,accept);
+ }
+ });
  console.log(n+' checks passed');
 })().catch(e=>{console.error(e);process.exitCode=1});
