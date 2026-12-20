@@ -72,7 +72,7 @@ c.addEventListener('pointermove',e=>{if(!touches.has(e.pointerId))return;touches
 function endTouch(e){if(!touches.has(e.pointerId))return;if(e.type==='pointerup'&&pendingTouch&&!gestureBlocked&&!panMode){down=true;stroke=new Map();paint(pendingTouch);finish()}if(touchPaint){if(e.type==='pointercancel')cancelTouchPaint();else finish()}touchPaint=false;pendingTouch=null;touches.delete(e.pointerId);if(touches.size<2)pinch=null;if(!touches.size)gestureBlocked=false}
 for(const event of ['pointerup','pointercancel','lostpointercapture'])c.addEventListener(event,endTouch,true);
 
-$('compare').onclick=()=>{if(!original)return;finish();compare=!compare;showBefore=false;$('compare').setAttribute('aria-pressed',String(compare));$('compareControls').hidden=!compare;render()};$('compareRange').oninput=render;
+$('compare').onclick=()=>{if(!original)return;finish();compare=!compare;showBefore=false;$('compare').setAttribute('aria-pressed',String(compare));$('compareControls').hidden=!compare;render()};$('compareRange').oninput=refreshCurtain;
 
 
 function updateLayers(){queueAutosave();
@@ -193,7 +193,7 @@ $('autoEnhance').onclick=async()=>{if(!original||down||$('oneTouch').disabled||$
 function curtainPercent(x,left,width){return Math.max(0,Math.min(100,100*(x-left)/Math.max(1,width)))}
 function drawCurtain(){const x=c.width*Number($('compareRange').value)/100,b=c.getBoundingClientRect(),scale=c.width/Math.max(1,b.width),y=c.height/2;ctx.save();ctx.strokeStyle='#fff';ctx.lineWidth=2*scale;ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,c.height);ctx.stroke();ctx.fillStyle='#c5a36a';ctx.beginPath();ctx.arc(x,y,15*scale,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#171717';ctx.beginPath();ctx.moveTo(x-7*scale,y);ctx.lineTo(x+7*scale,y);ctx.stroke();ctx.restore()}
 let curtainPointer=null;
-for(const type of ['pointerdown','pointermove','pointerup','pointercancel'])document.addEventListener(type,e=>{if(type==='pointerdown'){if(!compare||e.target!==c||!original)return;curtainPointer=e.pointerId;c.setPointerCapture(e.pointerId)}else if(curtainPointer!==e.pointerId)return;e.preventDefault();e.stopImmediatePropagation();if(type==='pointerup'||type==='pointercancel'){curtainPointer=null;return}const b=c.getBoundingClientRect();$('compareRange').value=curtainPercent(e.clientX,b.left,b.width);render()},true);
+for(const type of ['pointerdown','pointermove','pointerup','pointercancel'])document.addEventListener(type,e=>{if(type==='pointerdown'){if(!compare||e.target!==c||!original)return;curtainPointer=e.pointerId;c.setPointerCapture(e.pointerId)}else if(curtainPointer!==e.pointerId)return;e.preventDefault();e.stopImmediatePropagation();if(type==='pointerup'||type==='pointercancel'){curtainPointer=null;return}const b=c.getBoundingClientRect();$('compareRange').value=curtainPercent(e.clientX,b.left,b.width);refreshCurtain()},true);
 
 let enhanceFace=null;
 function underEyeWeight(x,y){return Math.max(0,1-Math.min(Math.hypot((x-.30)/.13,(y-.53)/.045),Math.hypot((x-.70)/.13,(y-.53)/.045)))}
@@ -207,3 +207,6 @@ $('autoRedness').onchange=render;
 
 function darkDetail(d,w,h,p){const x=p%w,y=Math.floor(p/w),r=Math.max(2,Math.min(5,Math.round(Math.min(w,h)/400)));if(x<r||y<r||x>=w-r||y>=h-r)return false;const lum=(a,b)=>{const i=(b*w+a)*4;return .299*d[i]+.587*d[i+1]+.114*d[i+2]};const center=lum(x,y),ring=[[r,0],[-r,0],[0,r],[0,-r],[r,r],[-r,r],[r,-r],[-r,-r]].map(([a,b])=>lum(x+a,y+b));return Math.min(...ring)-center>=14&&Math.max(...ring)-Math.min(...ring)<=18}
 $('protectDetails').onchange=render;
+
+function refreshCurtain(){if(!compare||!original||!after)return;ctx.putImageData(after,0,0);const split=Math.round(c.width*Number($('compareRange').value)/100);if(split>0)ctx.putImageData(original,0,0,0,0,split,c.height);drawCurtain()}
+const runEnhancement=$('autoEnhance').onclick;$('autoEnhance').onclick=async()=>{if($('autoEnhance').disabled)return;const progress=$('autoProgress');if(!original){progress.textContent='Сначала откройте фотографию';return}progress.textContent='Распознавание лица и подготовка ретуши…';await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));try{await runEnhancement();progress.textContent=$('status').textContent||'Обработка не завершена'}catch(e){progress.textContent='Ошибка автоулучшения: '+(e.message||'неизвестная ошибка')}};
