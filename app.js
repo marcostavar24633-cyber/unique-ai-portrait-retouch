@@ -813,7 +813,8 @@ function watchPwaWorker(worker){if(!worker)return;worker.addEventListener('state
 async function initPwa(){
  try{$('autoSave').checked=localStorage.getItem('retouch-autosave-v1')==='true'}catch(e){}
  const marker=readSessionMarker();if(marker)$('projectStatus').textContent='Есть отметка предыдущей сессии. Нажмите «Восстановить».';
- try{if(sessionStorage.getItem('retouch-restore-after-update')==='1'){sessionStorage.removeItem('retouch-restore-after-update');if(!original)void restoreProject('latest')}}catch(e){}
+ let restoreAfterUpdate=false;try{restoreAfterUpdate=sessionStorage.getItem('retouch-restore-after-update')==='1';sessionStorage.removeItem('retouch-restore-after-update')}catch(e){}
+ if(!original&&(restoreAfterUpdate||(marker&&$('autoSave').checked)))await restoreProject('latest');
  $('pwaApply').onclick=applyPwaUpdate;$('pwaCheck').onclick=checkPwaUpdate;$('pwaDiagnose').onclick=checkPwaDiagnostics;
  window.addEventListener('online',()=>void checkPwaDiagnostics());window.addEventListener('offline',()=>void checkPwaDiagnostics());
  if(!('serviceWorker'in navigator)){pwaStatus('Service Worker не поддерживается.');return}
