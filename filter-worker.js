@@ -47,11 +47,11 @@ function wrinkleContrast(d,w,h,x,y){
  let best=0;const scale=Math.max(1,Math.min(4,Math.round(Math.min(w,h)/600)));
  for(const [dx,dy] of [[0,1],[1,0],[1,1],[1,-1]]){
   let previous=0;
-  for(let k=1;k<=4;k++){
+  for(const k of [1,2,3,4,6,8]){
    const r=k*scale,center=ridge(x,y,dx,dy,r);
    let continuity=0;
    if(center>0){
-    const left=ridge(x-dy*r,y+dx*r,dx,dy,r),right=ridge(x+dy*r,y-dx*r,dx,dy,r);
+    const tangent=Math.min(r,4*scale),left=ridge(x-dy*tangent,y+dx*tangent,dx,dy,r),right=ridge(x+dy*tangent,y-dx*tangent,dx,dy,r);
     continuity=Math.min(center,.75*Math.min(left,right)+.25*Math.max(left,right));
    }
    // A shadow groove persists at nearby normal sampling scales. A single
@@ -73,7 +73,7 @@ function retouchEdgeWeight(value){const a=Math.max(0,Math.min(1,value));if(a>=.2
 
 function textureRetention(d,w,h,p){const x=p%w,y=Math.floor(p/w),lum=(a,b)=>{const i=(Math.max(0,Math.min(h-1,b))*w+Math.max(0,Math.min(w-1,a)))*4;return .299*d[i]+.587*d[i+1]+.114*d[i+2]};const center=lum(x,y),horizontal=Math.abs(lum(x-1,y)+lum(x+1,y)-2*center),vertical=Math.abs(lum(x,y-1)+lum(x,y+1)-2*center),diagonalA=Math.abs(lum(x-1,y-1)+lum(x+1,y+1)-2*center),diagonalB=Math.abs(lum(x-1,y+1)+lum(x+1,y-1)-2*center);return 1-.65*Math.min(1,Math.min(horizontal,vertical,diagonalA,diagonalB)/24)}
 
-function naturalBounds(d,w,h,p){const x=p%w,y=Math.floor(p/w),lum=(a,b)=>{const i=(Math.max(0,Math.min(h-1,b))*w+Math.max(0,Math.min(w-1,a)))*4;return .299*d[i]+.587*d[i+1]+.114*d[i+2]};const center=lum(x,y);let high=center,low=center;for(let j=-2;j<=2;j++)for(let i=-2;i<=2;i++){const v=lum(x+i,y+j);high=Math.max(high,v);low=Math.min(low,v)}const scale=Math.max(1,Math.min(4,Math.round(Math.min(w,h)/600)));for(const [dx,dy] of [[1,0],[0,1],[1,1],[1,-1]])for(let k=1;k<=4;k++){const r=k*scale;if(x-Math.abs(dx*r)<0||x+Math.abs(dx*r)>=w||y-Math.abs(dy*r)<0||y+Math.abs(dy*r)>=h)continue;high=Math.max(high,Math.min(lum(x-dx*r,y-dy*r),lum(x+dx*r,y+dy*r)))}return [-Math.min(12,(center-low)*.65),Math.min(18,(high-center)*.65)]}
+function naturalBounds(d,w,h,p){const x=p%w,y=Math.floor(p/w),lum=(a,b)=>{const i=(Math.max(0,Math.min(h-1,b))*w+Math.max(0,Math.min(w-1,a)))*4;return .299*d[i]+.587*d[i+1]+.114*d[i+2]};const center=lum(x,y);let high=center,low=center;for(let j=-2;j<=2;j++)for(let i=-2;i<=2;i++){const v=lum(x+i,y+j);high=Math.max(high,v);low=Math.min(low,v)}const scale=Math.max(1,Math.min(4,Math.round(Math.min(w,h)/600)));for(const [dx,dy] of [[1,0],[0,1],[1,1],[1,-1]])for(const k of [1,2,3,4,6,8]){const r=k*scale;if(x-Math.abs(dx*r)<0||x+Math.abs(dx*r)>=w||y-Math.abs(dy*r)<0||y+Math.abs(dy*r)>=h)continue;high=Math.max(high,Math.min(lum(x-dx*r,y-dy*r),lum(x+dx*r,y+dy*r)))}return [-Math.min(12,(center-low)*.65),Math.min(18,(high-center)*.65)]}
 
 function darkDetail(d,w,h,p){const x=p%w,y=Math.floor(p/w),r=Math.max(2,Math.min(5,Math.round(Math.min(w,h)/400)));if(x<r||y<r||x>=w-r||y>=h-r)return false;const lum=(a,b)=>{const i=(b*w+a)*4;return .299*d[i]+.587*d[i+1]+.114*d[i+2]};const center=lum(x,y),ring=[[r,0],[-r,0],[0,r],[0,-r],[r,r],[-r,r],[r,-r],[-r,-r]].map(([a,b])=>lum(x+a,y+b));return Math.min(...ring)-center>=14&&Math.max(...ring)-Math.min(...ring)<=18}
 
