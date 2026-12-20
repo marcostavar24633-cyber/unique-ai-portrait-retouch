@@ -94,4 +94,11 @@ test('multi-scale detection rejects repeated texture despite a lighting gradient
 test('zero or invalid depth never brightens a pixel',()=>{
  for(const d of ['0','-1','NaN','Infinity'])assert.equal(run('directionalWrinkleLift(1,'+d+')'),0);
 });
+test('dominant groove geometry tracks normal direction and persistent scale',()=>{
+ for(const [f,nx,ny] of [[(x,y)=>y===0,0,1],[(x,y)=>x===0,1,0],[(x,y)=>x===y,1,-1],[(x,y)=>x===-y,1,1]]){
+ context.d=fixture(f);const g=run('(()=>{const g={};const value=wrinkleContrast(d,31,31,15,15,g);return [value,g.normalX,g.normalY,g.radius,g.contrast]})()');
+ assert.ok(g[0]>0);assert.equal(g[1],nx);assert.equal(g[2],ny);assert.ok(g[3]>=2&&g[3]<=4);assert.equal(g[0],g[4]);
+ }
+ context.d=fixture(()=>false);const flat=run('(()=>{const g={};wrinkleContrast(d,31,31,15,15,g);return g.radius})()');assert.equal(flat,0);
+});
 console.log(tests.length+' checks passed');
