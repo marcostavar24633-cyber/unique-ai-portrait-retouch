@@ -19,6 +19,7 @@ jobs:
         run: |
           node --check app.js
           node --check sw.js
+          node --check filter-worker.js
       - name: Regression tests
         run: |
           set -e
