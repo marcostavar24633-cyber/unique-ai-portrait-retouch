@@ -40,5 +40,15 @@ async function asyncTest(name,f){await f();count++;console.log('PASS',name)}
   const a=vm.runInContext('saveProject("latest")',x),b=vm.runInContext('saveProject("backup")',x);await new Promise(r=>setImmediate(r));assert.equal(waits.length,1);waits[0].resolve();await new Promise(r=>setImmediate(r));assert.equal(waits.length,2);assert.equal(waits[1].slot,'backup');waits[1].resolve();assert.equal(await a,true);assert.equal(await b,true);
   x.structuredClone=()=>{throw Error('allocation')};assert.equal(await vm.runInContext('saveProject()',x),false);assert.match(statuses.projectStatus.textContent,/Ошибка сохранения/);
  });
+ await asyncTest('recovery falls back to validated previous or backup only for latest',async()=>{
+  vm.runInContext('async '+fn('readRecoverableProject'),c);
+  const bad=valid();bad.w=-1;
+  c.read=async key=>({latest:bad,previous:valid(),backup:valid()})[key];
+  assert.equal((await vm.runInContext('readRecoverableProject(read,"latest")',c)).slot,'previous');
+  c.read=async key=>({latest:bad,previous:bad,backup:valid()})[key];
+  assert.equal((await vm.runInContext('readRecoverableProject(read,"latest")',c)).slot,'backup');
+  await assert.rejects(vm.runInContext('readRecoverableProject(read,"previous")',c));
+  c.read=async()=>undefined;assert.equal(await vm.runInContext('readRecoverableProject(read,"latest")',c),null);
+ });
  console.log(count+' checks passed');
 })().catch(e=>{console.error(e);process.exitCode=1});
