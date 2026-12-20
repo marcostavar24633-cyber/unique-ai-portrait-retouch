@@ -238,5 +238,13 @@ function reply(f,w=f.created.at(-1),data=new Uint8ClampedArray(f.ctx.original.da
   const c=vm.createContext({});vm.runInContext(fn('wrinkleDepthBand'),c);
   for(const [value,expected] of [[NaN,'none'],[Infinity,'none'],[-1,'none'],[3,'none'],[3.01,'fine'],[8.99,'fine'],[9,'medium'],[17.99,'medium'],[18,'deep'],[40,'deep']])assert.equal(c.wrinkleDepthBand(value),expected);
  });
+ await test('wrinkle effect measures improvement, regression and empty masks',()=>{
+  const c=vm.createContext({wrinkleContrast:(d,w,h,x,y)=>d[y*w+x]});vm.runInContext(fn('measureWrinkleEffect'),c);
+  const a=[20,10,2,30],b=[10,15,1,0],mask=[1,1,1,0];
+  const result=c.measureWrinkleEffect(a,b,mask,4,1);
+  assert.equal(result.sampled,2);assert.equal(result.improved,1);assert.equal(result.worsened,1);assert.equal(result.reduction,16.7);
+  assert.equal(c.measureWrinkleEffect(a,b,[0,0,0,0],4,1).reduction,null);
+  assert.equal(c.measureWrinkleEffect(a,a,mask,4,1).reduction,0);
+ });
  console.log(n+' checks passed');
 })().catch(e=>{console.error(e);process.exitCode=1});
