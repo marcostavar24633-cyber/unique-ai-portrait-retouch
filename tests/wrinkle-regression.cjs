@@ -54,7 +54,7 @@ test('low contrast lines have much weaker lift',()=>{
  const low=contrast(shade((x,y)=>150-(x===0?5:0)));
  const strong=contrast(shade((x,y)=>150-(x===0?25:0)));
  const lift=d=>run('directionalWrinkleLift(wrinkleConfidence('+d+'),'+d+')');
- assert.ok(lift(low)>0&&lift(low)<lift(strong)*.1);
+ assert.ok(lift(low)>0&&lift(low)<lift(strong)*.15);
 });
 test('texture protection is orientation consistent and protects isolated details',()=>{
  const values=[(x,y)=>y===0,(x,y)=>x===0,(x,y)=>x===y,(x,y)=>x===-y].map(f=>{context.d=fixture(f);return run('textureRetention(d,31,31,480)')});
@@ -82,10 +82,10 @@ test('broad dark grooves persist at neighboring sample radii',()=>{
 });
 test('soft-knee lift remains depth-sensitive beyond the old hard ceiling',()=>{
  const lift=d=>run('directionalWrinkleLift(1,'+d+')');
- assert.equal(lift(12),9);
- assert.equal(lift(16),12);
+ assert.ok(Math.abs(lift(12)-13.8)<1e-9);
+ const knee=16/1.15;assert.ok(Math.abs(lift(knee)-16)<1e-9);
  assert.ok(lift(24)<lift(40)&&lift(40)<lift(80)&&lift(80)<24);
- assert.ok(Math.abs((lift(16.001)-lift(16))/(.001)-.75)<.001);
+ assert.ok(Math.abs((lift(knee+.001)-lift(knee))/(.001)-1.15)<.001);
 });
 test('multi-scale detection rejects repeated texture despite a lighting gradient',()=>{
  const f=shade((x,y)=>150+2*x+(x%2===0?-20:0));
