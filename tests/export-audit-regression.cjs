@@ -23,19 +23,25 @@ async function exportCase(options={}){
  const current=new Uint8ClampedArray([10,20,30,255]),stale=new Uint8ClampedArray([99,20,30,255]);
  let written;
  const canvas={width:0,height:0,getContext:()=>({putImageData:r=>{written=r.data.slice()},clearRect(){},drawImage(){},getImageData:()=>({data:options.mismatch?stale:written})}),toBlob:cb=>cb(options.nullBlob?null:{})};
- const ctx=vm.createContext({$:id=>id==='save'?button:status,original:source,down:false,after:{width:1,height:1,data:stale},
+ const ctx=vm.createContext({$:id=>id==='save'?button:status,original:source,pixelJob:null,down:false,after:{width:1,height:1,data:stale},
  document:{createElement:tag=>tag==='canvas'?canvas:{click(){downloads++}}},
  URL:{createObjectURL:()=> 'blob:test',revokeObjectURL(){}},setTimeout:f=>f(),
  createImageBitmap:async()=>({width:options.wrongSize?2:1,height:1,close(){closed++}})});
  ctx.render=()=>{renderCalls++;ctx.after=options.renderError?null:{width:1,height:1,data:current};return !options.renderError};
- vm.runInContext(fn('equalPixels')+'\nasync '+fn('exportRetouched'),ctx);
- await vm.runInContext('exportRetouched()',ctx);
- return {downloads,renderCalls,closed,button,status,written,current};
+ vm.runInContext(fn('equalPixels')+'\nasync '+fn('prepareExportFrame')+'\nasync '+fn('exportRetouched'),ctx);
+ let resolve,matching=true;
+ if(options.pending){ctx.pixelJob={promise:new Promise(r=>resolve=r)};ctx.pixelJobCurrent=()=>matching;ctx.interactivePixelConfig=()=>({});}
+ const task=vm.runInContext('exportRetouched()',ctx);
+ if(options.pending){assert.equal(button.disabled,true);assert.equal(renderCalls,0);ctx.after={width:1,height:1,data:current};if(options.pendingStale)matching=false;if(options.pendingSource)ctx.original={};resolve(!options.pendingFail);}
+ await task;
+ return {downloads,renderCalls,closed,button,status,written,current,canvas};
 }
 (async()=>{
- let r=await exportCase();assert.equal(r.downloads,1);assert.equal(r.renderCalls,1);assert.deepEqual(r.written,r.current);assert.equal(r.closed,1);assert.equal(r.button.disabled,false);console.log('PASS export rerenders and downloads verified current frame');
+ let r=await exportCase();assert.equal(r.downloads,1);assert.equal(r.renderCalls,1);assert.deepEqual(r.written,r.current);assert.equal(r.closed,1);assert.equal(r.button.disabled,false);assert.equal(r.canvas.width,0);assert.equal(r.canvas.height,0);console.log('PASS export rerenders and downloads verified current frame');
  for(const [name,opts] of Object.entries({mismatch:{mismatch:true},size:{wrongSize:true},encoding:{nullBlob:true},render:{renderError:true}})){
   r=await exportCase(opts);assert.equal(r.downloads,0,name);assert.equal(r.button.disabled,false);if(name!=='render')assert.match(r.status.textContent,/Экспорт остановлен/);console.log('PASS export rejects '+name+' failure');
  }
- console.log((tests.length+5)+' checks passed');
+ r=await exportCase({pending:true});assert.equal(r.downloads,1);assert.equal(r.renderCalls,0);assert.deepEqual(r.written,r.current);assert.equal(r.canvas.width,0);assert.equal(r.canvas.height,0);console.log('PASS export awaits matching worker without re-render');
+ for(const name of ['pendingStale','pendingSource','pendingFail']){r=await exportCase({pending:true,[name]:true});assert.equal(r.downloads,0,name);assert.equal(r.renderCalls,0);assert.equal(r.button.disabled,false);console.log('PASS export rejects '+name);}
+ console.log((tests.length+9)+' checks passed');
 })().catch(err=>{console.error(err);process.exitCode=1});

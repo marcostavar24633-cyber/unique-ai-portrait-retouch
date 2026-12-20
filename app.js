@@ -334,13 +334,21 @@ function auditComposite(a,b,covered,w,h,guard){
  return {ok:!outside&&!protectedDiff&&!alphaChanged,changed,outside,protectedDiff,alphaChanged};
 }
 function equalPixels(a,b){if(!a||!b||a.length!==b.length)return false;for(let i=0;i<a.length;i++)if(a[i]!==b[i])return false;return true}
+async function prepareExportFrame(){
+ const job=pixelJob;
+ if(job&&pixelJobCurrent(job,interactivePixelConfig())){
+  if(!await job.promise||down||!pixelJobCurrent(job,interactivePixelConfig())||!after)return false;
+  return true;
+ }
+ return render()===true&&!!after;
+}
 async function exportRetouched(){
  const button=$('save');if(!original||down||button.disabled)return;
- // Re-render synchronously so pending slider changes cannot export a stale frame.
- if(render()!==true||!after)return;
- const source=original,result=after;button.disabled=true;
+ const source=original;button.disabled=true;let canvas;
  try{
-  const canvas=document.createElement('canvas');canvas.width=result.width;canvas.height=result.height;
+  if(!await prepareExportFrame()||original!==source||down){if(original===source)$('status').textContent='Экспорт остановлен: результат изменился или не готов';return}
+  const result=after;
+  canvas=document.createElement('canvas');canvas.width=result.width;canvas.height=result.height;
   const context=canvas.getContext('2d',{willReadFrequently:true});context.putImageData(result,0,0);
   const blob=await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error('PNG не создан')),'image/png'));
   const bitmap=await createImageBitmap(blob);
@@ -354,8 +362,9 @@ async function exportRetouched(){
   try{a.click()}finally{const url=a.href;setTimeout(()=>URL.revokeObjectURL(url),1000)}
   if(after===result)$('status').textContent+=' · PNG проверен';
  }catch(e){if(original===source)$('status').textContent='Экспорт остановлен: '+(e.message||'неизвестная ошибка')}
- finally{button.disabled=false}
+ finally{if(canvas){canvas.width=0;canvas.height=0}button.disabled=false}
 }
+
 function qualityWarnings(q){
  const warnings=[];
  if(q.alphaChanged)warnings.push('Изменена прозрачность');
@@ -495,8 +504,11 @@ function interactivePixelConfig(){
  const n=original.width*original.height,memory=Number(navigator.deviceMemory)||4,mode=$('mode').value;
  const limit=mode==='frequency'?(memory<=2?1000000:memory<=4?4000000:8000000):(memory<=2?2000000:memory<=4?6000000:12000000);
  if(n<1000000||n>limit||!mask.some(v=>v>0))return null;
- if(!['wrinkle','dodge','burn','shine','frequency','autoEnhance'].includes(mode)||mode==='wrinkle'&&!$('adaptiveWrinkle').checked)return null;
+ if(!['wrinkle','dodge','burn','shine','frequency','autoEnhance','clone','heal','circles','blemish'].includes(mode))return null;
  const cfg={mode,strength:Number($('strength').value),texture:Number($('texture').value),tone:Number($('tone').value),textureLock:$('textureLock').checked,naturalLock:$('naturalLock').checked,protectDetails:$('protectDetails').checked,pigmentLock:$('pigmentLock').checked};
+ if(mode==='wrinkle')cfg.adaptive=$('adaptiveWrinkle').checked;
+ if(mode==='clone')cfg.offset=cloneOffset?{x:cloneOffset.x,y:cloneOffset.y}:null;
+ if(mode==='heal')cfg.radius=Number($('radius').value);
  if(mode==='frequency'){cfg.radius=frequencyRadius(original.width,original.height,Number($('frequencyScale').value));cfg.frequencyWrinkles=$('frequencyWrinkles').checked}
  if(mode==='autoEnhance'){
   cfg.weights=Object.fromEntries(['wrinkle','tone','shine','eyes','spots','redness'].map(k=>[k,enhanceWeight(k)]));
@@ -509,10 +521,10 @@ function activeIdentityGuard(){return identitySource===original?identityGuard:nu
 function pixelJobCurrent(job,config){return job.source===original&&job.guard===activeIdentityGuard()&&JSON.stringify(job.config)===JSON.stringify(config)&&equalPixels(job.snapshot,mask)}
 function cancelPixelJob(){const job=pixelJob;pixelJob=null;if(!job)return;clearTimeout(job.timer);job.worker.terminate();job.resolve?.(false)}
 function failPixelJob(job){if(pixelJob!==job)return;const source=job.source,resolve=job.resolve;job.resolve=null;cancelPixelJob();pixelWorkerFailed=true;let ok=false;if(source===original){ok=render()===true;$('status').textContent+=' · фоновая ретушь недоступна'}resolve?.(ok);return ok}
+function pixelBufferNeeds(config){return retouchBufferNeeds(config.mode,config.adaptive!==false,!!config.face,config.tone)}
 function validPixelResult(r,config,n){
- const valid=(data,count)=>data instanceof Float32Array&&data.length===count;
- const needsTone=config.mode==='autoEnhance'||(['wrinkle','frequency'].includes(config.mode)&&config.tone);
- return r?.type==='pixels'&&r.active instanceof Uint8ClampedArray&&r.active.length===n*4&&(needsTone?valid(r.tone,n):r.tone===undefined)&&(config.mode==='autoEnhance'&&config.face?valid(r.base,n):r.base===undefined)&&(r.frequency===undefined||config.mode==='frequency'&&valid(r.frequency,n*3));
+ const valid=(data,count)=>data instanceof Float32Array&&data.length===count,needs=pixelBufferNeeds(config);
+ return r?.type==='pixels'&&r.active instanceof Uint8ClampedArray&&r.active.length===n*4&&(needs.tone?valid(r.tone,n):r.tone===undefined)&&(needs.base?valid(r.base,n):r.base===undefined)&&(r.frequency===undefined||config.mode==='frequency'&&valid(r.frequency,n*3));
 }
 function renderPixelsInteractive(config){
  if(pixelJob&&pixelJobCurrent(pixelJob,config))return pixelJob.promise;
@@ -536,10 +548,10 @@ function renderPixelsInteractive(config){
    resolve(ok);
   };
   worker.onerror=()=>failPixelJob(job);worker.onmessageerror=()=>failPixelJob(job);job.timer=setTimeout(()=>failPixelJob(job),45000);
-  const pixels=new Uint8ClampedArray(source.data),toneCopy=(config.mode==='autoEnhance'||(['wrinkle','frequency'].includes(config.mode)&&config.tone))&&tone?tone.slice():null,baseCopy=config.mode==='autoEnhance'&&config.face&&base?base.slice():null;
+  const pixels=new Uint8ClampedArray(source.data),needs=pixelBufferNeeds(config),toneCopy=needs.tone&&tone?tone.slice():null,baseCopy=needs.base&&base?base.slice():null;
   const frequencyCopy=config.mode==='frequency'&&config.texture<100&&rgbFrequencySource===source&&rgbFrequencyRadius===config.radius&&rgbFrequencyLow?rgbFrequencyLow.slice():null;
   const transfer=[pixels.buffer,allowed.buffer];for(const buffer of [toneCopy,baseCopy,frequencyCopy])if(buffer)transfer.push(buffer.buffer);
-  worker.postMessage({kind:'pixels',pixels,width:source.width,height:source.height,allowed,config,tone:toneCopy,base:baseCopy,frequency:frequencyCopy},transfer);
+  worker.postMessage({kind:'pixels',pixels,width:source.width,height:source.height,allowed,config,tone:toneCopy,base:baseCopy,frequency:frequencyCopy,sampleMask:config.mode==='heal'?snapshot:null},transfer);
   queueAutosave();$('status').textContent='Локальная ретушь в фоне…';return job.promise;
  }catch(e){if(job){failPixelJob(job);return job.promise}else{pixelWorkerFailed=true;return render()}}
 }
