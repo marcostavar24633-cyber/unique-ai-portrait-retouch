@@ -4,7 +4,7 @@ const vm = require('node:vm');
 const source = fs.readFileSync(require('node:path').join(__dirname, '../app.js'), 'utf8');
 const line = (name, code=source) => {
   const match=code.split('\n').find(l=>l.startsWith('function '+name+'('));
-  assert.ok(match, name);return match;
+  assert.ok(match, name);if(match.endsWith('}'))return match;const start=code.indexOf(match);return code.slice(start,code.indexOf('\n}',start)+2);
 };
 const w=7,h=7;
 const pixels=new Uint8ClampedArray(w*h*4);
@@ -24,9 +24,9 @@ const context=vm.createContext({
  showBefore:false,compare:false,showMask:false,showIdentity:false,identitySource:null,identityGuard:null,identityMap:null,
  ctx:{putImageData(){}},ImageData:class{constructor(data,width,height){Object.assign(this,{data,width,height})}},
  performance, queueAutosave(){},cancelScheduledRender(){},updateActiveTool(){},recordRenderTime(){},enhanceWeight:()=>1,
- cachedSkinMetric:()=>1,cachedWrinkleWeight:()=>0.5,cachedWrinkleContrast:()=>21,darkDetail:()=>false,textureRetention:()=>1
+ cachedSkinMetric:()=>1,cachedWrinkleWeight:()=>0.5,cachedWrinkleContrast:()=>21,pigmentDetail:()=>false,darkDetail:()=>false,textureRetention:()=>1
 });
-const helpers=['adaptiveWrinkleWeight','directionalWrinkleLift','retouchEdgeWeight','frequencyRadius','getRgbFrequencyLow','buildRgbFrequencyLow','frequencyChannelDelta','frequencyTextureWeight','frequencySelectiveWeight','render'];
+const helpers=['pigmentDetail','applyFrequencyPixel','frequencyNaturalTexture','adaptiveWrinkleWeight','directionalWrinkleLift','retouchEdgeWeight','frequencyRadius','getRgbFrequencyLow','buildRgbFrequencyLow','frequencyChannelDelta','frequencyTextureWeight','frequencySelectiveWeight','render'];
 vm.runInContext('let rgbFrequencySource=null,rgbFrequencyLow=null,rgbFrequencyRadius=0;'+helpers.map(k=>line(k)).join('\n')+'\nlet builds=0;const actualBuild=buildRgbFrequencyLow;buildRgbFrequencyLow=(...args)=>{builds++;return actualBuild(...args)};',context);
 const run = code=>vm.runInContext(code,context);
 const checks=[];
@@ -42,4 +42,7 @@ test('project settings restore checkboxes and scale; legacy fields remain compat
 test('adaptive wrinkle mode corrects scored line even with zero legacy base',()=>{el('mode').value='wrinkle';el('adaptiveWrinkle').checked=true;el('tone').value='0';el('texture').value='0';context.cachedWrinkleWeight=()=>1;run('render()');assert.ok(context.after.data[11*4]>pixels[11*4]);assert.equal(context.after.data[0],pixels[0]);assert.equal(context.after.data[11*4+3],255)});
 test('dark-detail guard blocks manual wrinkle correction',()=>{el('protectDetails').checked=true;el('textureLock').checked=false;context.cachedSkinMetric=(key,p)=>key==='details'&&p===11;run('render()');assert.equal(context.after.data[11*4],pixels[11*4]);assert.ok(context.after.data[10*4]>pixels[10*4]);el('protectDetails').checked=false});
 test('recognized identity guard restores protected pixels inside mask',()=>{context.identitySource=context.original;context.identityGuard=(x,y)=>y*w+x===11;run('render()');assert.equal(context.after.data[11*4],pixels[11*4]);assert.ok(context.after.data[10*4]>pixels[10*4]);context.identityGuard=null});
+test('pigment lock uses equal RGB shifts and preserves protected local color',()=>{el('mode').value='frequency';el('pigmentLock').checked=true;el('strength').value='80';el('texture').value='0';el('tone').value='20';context.cachedSkinMetric=(key,p)=>key==='pigment'&&p===11;run('render()');for(let k=0;k<4;k++)assert.equal(context.after.data[11*4+k],pixels[11*4+k]);const i=10*4;const shifts=[0,1,2].map(k=>context.after.data[i+k]-pixels[i+k]);assert.equal(new Set(shifts).size,1);assert.notEqual(shifts[0],0);el('pigmentLock').checked=false});
+test('tone-only frequency operation skips RGB blur for new source',()=>{const builds=run('builds');context.original={...context.original};el('texture').value='100';el('tone').value='100';el('strength').value='100';run('render()');assert.equal(run('builds'),builds);assert.ok(context.after.data[11*4]>pixels[11*4]);});
+test('pigment lock is persisted in project settings',()=>{el('pigmentLock').checked=true;context.settings=run('captureProjectSettings()');el('pigmentLock').checked=false;run('restoreProjectSettings(settings)');assert.equal(el('pigmentLock').checked,true)});
 console.log(checks.length+' checks passed');
