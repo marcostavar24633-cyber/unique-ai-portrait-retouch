@@ -315,5 +315,13 @@ function reply(f,w=f.created.at(-1),data=new Uint8ClampedArray(f.ctx.original.da
  vm.runInContext(fn('runQualityRetry'),c);assert.equal(c.runQualityRetry(true),expectedOk);assert.equal(controls.strength.value,expectedStrength);assert.equal(count,calls);assert.equal(events[0].accepted,accept);
  }
  });
+ await test('visible wrinkle lift improves moderate grooves without correcting zero confidence',()=>{
+ const c=vm.createContext({});vm.runInContext(fn('adaptiveWrinkleWeight')+'\n'+fn('directionalWrinkleLift'),c);
+ assert.equal(c.directionalWrinkleLift(0,20),0);
+ assert.ok(c.directionalWrinkleLift(.25,8)>4);
+ assert.ok(c.directionalWrinkleLift(.5,12)>9);
+ assert.ok(c.directionalWrinkleLift(1,100)<24);
+ assert.ok(c.directionalWrinkleLift(1,20)>c.directionalWrinkleLift(.5,12));
+ });
  console.log(n+' checks passed');
 })().catch(e=>{console.error(e);process.exitCode=1});
