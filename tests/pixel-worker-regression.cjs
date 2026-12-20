@@ -297,5 +297,16 @@ function reply(f,w=f.created.at(-1),data=new Uint8ClampedArray(f.ctx.original.da
  assert.equal(c.suggestQualityStrength(0,bad),0);
  assert.equal(c.suggestQualityStrength(NaN,bad),0);
  });
+ await test('quality retry accepts only measurable conservative improvements',()=>{
+ const c=vm.createContext({});vm.runInContext(fn('acceptQualityRetry'),c);
+ const e=(reduction,retention,sampled=40)=>({sampled,reduction,texture:{sampled,retention}});
+ assert.equal(c.acceptQualityRetry(e(20,50),e(17,60)),true);
+ assert.equal(c.acceptQualityRetry(e(20,50),e(14,60)),false);
+ assert.equal(c.acceptQualityRetry(e(20,50),e(20,49)),false);
+ assert.equal(c.acceptQualityRetry(e(-2,80),e(1,80)),true);
+ assert.equal(c.acceptQualityRetry(e(20,50),e(20,60,29)),false);
+ assert.equal(c.acceptQualityRetry(e(20,50),e(20,null)),false);
+ assert.equal(c.acceptQualityRetry(e(20,50),e(20,50)),false);
+ });
  console.log(n+' checks passed');
 })().catch(e=>{console.error(e);process.exitCode=1});
