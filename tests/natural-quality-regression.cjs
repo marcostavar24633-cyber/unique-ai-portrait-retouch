@@ -81,3 +81,6 @@ test('deep automatic correction amplifies supported grooves within natural bound
 
 run(fn('faceZoneAreas'));
 test('forehead area covers a wider side region while leaving other zones unselected',()=>{c.points=Array.from({length:468},()=>({x:.5,y:.5}));c.points[10]={x:.5,y:.1};c.points[107]={x:.3,y:.4};c.points[336]={x:.7,y:.4};const a=run("faceZoneAreas(points,1,1,{},['forehead'],{forehead:1})");assert.equal(a.length,1);assert.equal(a[0][5],'forehead');assert.ok(a[0][2]>.31);assert.ok(a[0][3]>.3*.36);});
+
+run(fn('isDelayedClick'));
+test('only stale delayed button events are rejected, ordinary clicks and epoch timestamps work',()=>{assert.equal(run('isDelayedClick(100,120,0)'),false);assert.equal(run('isDelayedClick(100,1300,0)'),true);assert.equal(run('isDelayedClick(1700000000100,1300,1700000000000)'),true);assert.equal(run('isDelayedClick(0,1300,0)'),false)});
