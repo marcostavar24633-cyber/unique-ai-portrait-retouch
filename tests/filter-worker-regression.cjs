@@ -12,7 +12,7 @@ function fixture(){
  class Worker{constructor(path){this.path=path;this.terminated=0;created.push(this)}postMessage(data,transfer){this.data=data;this.transfer=transfer}terminate(){this.terminated++}}
  const original={width:1000,height:1000,data:new Uint8ClampedArray(4000000)};
  original.data[0]=42;
- const ctx=vm.createContext({Worker,original,mask:{some:()=>true},navigator:{deviceMemory:4},base:null,tone:null,rgbFrequencyLow:null,rgbFrequencySource:null,rgbFrequencyRadius:0,enhanceFace:null,down:false,$:id=>controls[id],Float32Array,Uint8ClampedArray,setTimeout:f=>{timers.set(++seq,f);return seq},clearTimeout:i=>timers.delete(i),queueAutosave:()=>saves++});
+ const ctx=vm.createContext({interactivePixelConfig:()=>null,cancelPixelJob:()=>{},pixelWorkerFailed:false,Worker,original,mask:{some:()=>true},navigator:{deviceMemory:4},base:null,tone:null,rgbFrequencyLow:null,rgbFrequencySource:null,rgbFrequencyRadius:0,enhanceFace:null,down:false,$:id=>controls[id],Float32Array,Uint8ClampedArray,setTimeout:f=>{timers.set(++seq,f);return seq},clearTimeout:i=>timers.delete(i),queueAutosave:()=>saves++});
  const run=s=>vm.runInContext(s,ctx);
  ctx.render=()=>{renders++;run('cancelFilterJob()');return true};
  run('let filterJob=null,filterWorkerFailed=false;'+['frequencyRadius','retouchBufferNeeds','deferStrokeRender','interactiveFilterPlan','sameFilterPlan','validFilterResult','cancelFilterJob','failFilterJob','renderInteractive'].map(name=>fn(name)).join('\n'));
