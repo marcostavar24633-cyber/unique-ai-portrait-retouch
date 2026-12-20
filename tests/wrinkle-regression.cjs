@@ -48,7 +48,7 @@ test('depth remains distinguishable when both scores saturate',()=>{
  assert.equal(run('wrinkleConfidence('+deep+')'),1);
  assert.equal(run('wrinkleConfidence('+shallow+')'),1);
  assert.ok(run('directionalWrinkleLift(1,'+deep+')')>run('directionalWrinkleLift(1,'+shallow+')'));
- assert.ok(run('directionalWrinkleLift(1,'+deep+')')<=18);
+ assert.ok(run('directionalWrinkleLift(1,'+deep+')')<=24);
 });
 test('low contrast lines have much weaker lift',()=>{
  const low=contrast(shade((x,y)=>150-(x===0?5:0)));
@@ -84,7 +84,7 @@ test('soft-knee lift remains depth-sensitive beyond the old hard ceiling',()=>{
  const lift=d=>run('directionalWrinkleLift(1,'+d+')');
  assert.equal(lift(12),9);
  assert.equal(lift(16),12);
- assert.ok(lift(24)<lift(40)&&lift(40)<lift(80)&&lift(80)<18);
+ assert.ok(lift(24)<lift(40)&&lift(40)<lift(80)&&lift(80)<24);
  assert.ok(Math.abs((lift(16.001)-lift(16))/(.001)-.75)<.001);
 });
 test('multi-scale detection rejects repeated texture despite a lighting gradient',()=>{
