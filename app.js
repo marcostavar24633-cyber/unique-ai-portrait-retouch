@@ -237,7 +237,7 @@ $('backupSave').onclick=()=>{if(original&&confirm('Записать текущи
 function localExposure(r,g,b,direction){const l=(.2126*r+.7152*g+.0722*b)/255;return direction*32*Math.sqrt(Math.max(0,4*l*(1-l)))}
 
 
-function wrinkleContrast(d,w,h,x,y){
+function wrinkleContrast(d,w,h,x,y,geometry){
  const lum=(a,b)=>{const i=(b*w+a)*4;return .299*d[i]+.587*d[i+1]+.114*d[i+2]};
  const ridge=(x,y,dx,dy,r)=>{
   if(x-Math.abs(dx*r)<0||x+Math.abs(dx*r)>=w||y-Math.abs(dy*r)<0||y+Math.abs(dy*r)>=h)return 0;
@@ -248,7 +248,7 @@ function wrinkleContrast(d,w,h,x,y){
   if(bilateral<=0)return 0;
   return bilateral+Math.min(bilateral*.35,Math.abs(a-b)*.15);
  };
- let best=0;const scale=Math.max(1,Math.min(4,Math.round(Math.min(w,h)/600)));
+ let best=0,bestDx=0,bestDy=0,bestRadius=0;const scale=Math.max(1,Math.min(4,Math.round(Math.min(w,h)/600)));
  for(const [dx,dy] of [[0,1],[1,0],[1,1],[1,-1]]){
   let previous=0;
   for(let k=1;k<=4;k++){
@@ -260,10 +260,10 @@ function wrinkleContrast(d,w,h,x,y){
    }
    // A shadow groove persists at nearby normal sampling scales. A single
    // scale response (e.g. repetitive fine texture) is not sufficient.
-   if(k>1)best=Math.max(best,Math.min(previous,continuity));
+   if(k>1){const response=Math.min(previous,continuity);if(response>best){best=response;bestDx=dx;bestDy=dy;bestRadius=r}}
    previous=continuity;
   }
- }return best;
+ }if(geometry){geometry.normalX=bestDx;geometry.normalY=bestDy;geometry.radius=bestRadius;geometry.contrast=best}return best;
 }
 function wrinkleConfidence(contrast){return adaptiveWrinkleWeight((contrast-3)/18)}
 function wrinkleScore(d,w,h,x,y){return wrinkleConfidence(wrinkleContrast(d,w,h,x,y))}
