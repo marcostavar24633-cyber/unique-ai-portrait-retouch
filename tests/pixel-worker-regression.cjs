@@ -51,6 +51,13 @@ function reply(f,w=f.created.at(-1),data=new Uint8ClampedArray(f.ctx.original.da
   ctx.bad=pixels.slice();ctx.bad[7]++;assert.equal(vm.runInContext('render({preparedActive:bad})',ctx),false);assert.equal(ctx.after,null);
   ctx.good=pixels.slice();ctx.good[4]+=4;assert.equal(vm.runInContext('render({preparedActive:good})',ctx),true);assert.equal(ctx.after.data[4],104);assert.equal(ctx.after.data[12],102);
  });
+ await test('active report sees current operation before saved layers are composed',()=>{
+  const w=6,h=6,pixels=new Uint8ClampedArray(w*h*4).fill(100),mask=new Float32Array(w*h);mask[1]=1;
+  const cfg={mode:'autoEnhance',strength:0,tone:0,texture:70,textureLock:true,naturalLock:true,protectDetails:true,pigmentLock:true};
+  const {ctx}=reference(pixels,w,h,mask,cfg,()=>false,[{visible:true,opacity:1,indices:[1],deltas:[10,10,10]}]);
+  ctx.autoReportRequested=true;ctx.activeAutoReport=null;ctx.buildActiveAutoReport=(source,active)=>({active:active[4],source});
+  assert.equal(vm.runInContext('render()',ctx),true);assert.equal(ctx.activeAutoReport.active,100);assert.equal(ctx.after.data[4],110);
+ });
  await test('worker snapshot excludes protected pixels, uses independent transfers, coalesces same request',()=>{
   const f=fake();f.run('renderPixelsInteractive(interactivePixelConfig());renderPixelsInteractive(interactivePixelConfig())');assert.equal(f.created.length,1);const w=f.created[0];assert.equal(w.data.allowed,null);assert.deepEqual([...w.data.indices],[1]);assert.deepEqual([...w.data.weights],[.5]);assert.equal(f.ctx.mask[0],1);assert.notEqual(w.data.pixels,f.ctx.original.data);assert.equal(w.transfer.length,3);
  });

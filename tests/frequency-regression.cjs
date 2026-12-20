@@ -87,4 +87,9 @@ test('change map preview uses actual differences without modifying exported imag
  context.showChangeMap=true;assert.equal(run('render()'),true);assert.deepEqual(Array.from(context.after.data),output);assert.notEqual(drawn,context.after);assert.match(el('changeMapStatus').textContent,/Фактические изменения:/);
  context.showChangeMap=false;context.ctx=ctx;
 });
+test('mask button exits curtain mode and shows actual mask instead of hidden active toggle',()=>{
+ const start=source.indexOf("$('maskView').onclick="),end=source.indexOf(";$('strength').oninput",start);assert.ok(start>=0&&end>start);
+ const controls=new Map(),el=k=>{if(!controls.has(k))controls.set(k,{setAttribute(){}});return controls.get(k)};
+ const c=vm.createContext({$:el,original:{},down:false,showMask:true,showChangeMap:false,compare:true,showBefore:false,render(){}});vm.runInContext(source.slice(start,end),c);el('maskView').onclick();assert.equal(c.compare,false);assert.equal(c.showMask,true);assert.equal(el('compareControls').hidden,true);el('maskView').onclick();assert.equal(c.showMask,false);
+});
 console.log(checks.length+' checks passed');
