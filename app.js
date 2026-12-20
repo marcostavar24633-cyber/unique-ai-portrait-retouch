@@ -598,7 +598,7 @@ async function renderAutoEnhancement(){
  const ok=await (cfg?.mode==='autoEnhance'?renderPixelsInteractive(cfg):render());
  if(ok&&after&&source===original&&!down&&$('mode').value==='autoEnhance'&&typeof diagnosticActive!=='undefined'&&diagnosticActive){
   const effect={...measureWrinkleEffect(source.data,after.data,mask,c.width,c.height),texture:measureTextureEffect(source.data,after.data,mask,c.width,c.height)};
-  diagnosticEvent('auto-enhance-effect',{...effect,warnings:retouchQualityWarnings(effect),strength:Number($('strength').value)});
+  const impact=maskedImpact(source.data,after.data,mask);let total=0,effective=0,soft=0,guarded=0;for(let p=0;p<mask.length;p++){const v=mask[p];if(!(v>0))continue;total+=v;effective+=retouchEdgeWeight(v);if(v<.25)soft++;if(identitySource===source&&identityGuard&&identityGuard(p%c.width,Math.floor(p/c.width)))guarded++}const warnings=retouchQualityWarnings(effect);if(impact.weak)warnings.push('weak-pixel-impact');if(effect.sampled<30)warnings.push('insufficient-wrinkle-samples');diagnosticEvent('auto-enhance-effect',{...effect,impact,maskStats:{meanWeight:impact.masked?total/impact.masked:0,meanEffectiveWeight:impact.masked?effective/impact.masked:0,soft,guarded},warnings,strength:Number($('strength').value)});
  }
  return ok;
 }
