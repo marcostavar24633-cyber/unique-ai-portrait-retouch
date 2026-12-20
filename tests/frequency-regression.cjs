@@ -21,7 +21,7 @@ const context=vm.createContext({
  $:k=>{reads.set(k,(reads.get(k)||0)+1);return el(k);},
  original:{width:w,height:h,data:pixels},c:{width:w,height:h},mask:new Float32Array(w*h),
  base:new Float32Array(w*h),tone:new Float32Array(w*h).fill(2),layers:[],after:null,
- showBefore:false,compare:false,showMask:false,showChangeMap:false,showIdentity:false,identitySource:null,identityGuard:null,identityMap:null,
+ showBefore:false,compare:false,showMask:false,showChangeMap:false,problemPreview:null,showIdentity:false,identitySource:null,identityGuard:null,identityMap:null,
  ctx:{putImageData(){}},ImageData:class{constructor(data,width,height){Object.assign(this,{data,width,height})}},
  performance, queueAutosave(){},cancelScheduledRender(){},updateActiveTool(){},recordRenderTime(){},enhanceWeight:()=>1,
  cachedSkinMetric:()=>1,cachedWrinkleWeight:()=>0.5,cachedWrinkleContrast:()=>21,pigmentDetail:()=>false,darkDetail:()=>false,textureRetention:()=>1
