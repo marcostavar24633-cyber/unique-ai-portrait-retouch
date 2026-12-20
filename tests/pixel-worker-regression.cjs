@@ -214,5 +214,16 @@ function reply(f,w=f.created.at(-1),data=new Uint8ClampedArray(f.ctx.original.da
    w.onmessage({data:r});assert.equal(f.run('pixelWorkerFailed'),unexpected);assert.equal(!!f.rendered[0],!unexpected);
   }
  });
+ await test('automatic retouch preserves active mask or stops without clearing it',()=>{
+  for(const scenario of ['saved','failed','limit','empty']){
+   const mask=new Float32Array([scenario==='empty'?0:.7]),layers=Array.from({length:scenario==='limit'?10:0},()=>({})),status={},events=[];let calls=0;
+   const c=vm.createContext({mask,layers,diagnosticEvent:(type,details)=>events.push({type,...details}),$:id=>id==='status'?status:{onclick(){calls++;if(scenario==='saved'){layers.push({});mask.fill(0)}}}});
+   vm.runInContext(fn('preserveMaskForAuto'),c);
+   assert.equal(vm.runInContext("preserveMaskForAuto('oneTouch')",c),scenario==='saved'||scenario==='empty');
+   assert.equal(calls,scenario==='saved'||scenario==='failed'?1:0);
+   if(scenario==='failed'||scenario==='limit'){assert.ok(mask[0]>0);assert.equal(events[0].type,'auto-blocked')}
+   if(scenario==='saved'){assert.equal(mask[0],0);assert.equal(layers.length,1);assert.equal(events[0].type,'auto-mask-preserved')}
+  }
+ });
  console.log(n+' checks passed');
 })().catch(e=>{console.error(e);process.exitCode=1});
