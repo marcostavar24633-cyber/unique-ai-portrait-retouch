@@ -66,7 +66,7 @@ function wrinkleConfidence(contrast){return adaptiveWrinkleWeight((contrast-3)/1
 
 function adaptiveWrinkleWeight(score){return Math.max(0,Math.min(1,Number.isFinite(score)?score:0))}
 
-function directionalWrinkleLift(score,depth=3+18*score){const s=adaptiveWrinkleWeight(score);const d=Number.isFinite(depth)?Math.max(0,depth):0;const linear=d*.75;return s*(linear<=12?linear:12+6*(-Math.expm1(-(linear-12)/6)))}
+function directionalWrinkleLift(score,depth=3+18*score){const s=adaptiveWrinkleWeight(score);const d=Number.isFinite(depth)?Math.max(0,depth):0;const linear=d*1.15;return Math.sqrt(s)*(linear<=16?linear:16+8*(-Math.expm1(-(linear-16)/8)))}
 
 function retouchEdgeWeight(value){const a=Math.max(0,Math.min(1,value));if(a>=.25)return a;const t=a/.25;return a*t*(2-t)}
 
@@ -88,7 +88,7 @@ function pigmentDetail(d,w,h,p){
  return Math.hypot(da,db)>=12;
 }
 
-function enhancementDelta(tone,score,depth,texture,peak,d,w,h,p,weights){const wrinkle=directionalWrinkleLift(score,depth)*texture*.7*weights.wrinkle,even=tone*.45*weights.tone,shine=-Math.max(0,peak-205)*.08*weights.shine;return naturalLimit(wrinkle+even+shine,d,w,h,p)}
+function enhancementDelta(tone,score,depth,texture,peak,d,w,h,p,weights){const wrinkle=directionalWrinkleLift(score,depth)*(.4+.6*texture)*weights.wrinkle,even=tone*.45*weights.tone,shine=-Math.max(0,peak-205)*.08*weights.shine;return naturalLimit(wrinkle+even+shine,d,w,h,p)}
 
 function underEyeWeight(x,y,areas=zones.eyes){let best=0;for(const [cx,cy,rx,ry] of areas)best=Math.max(best,1-Math.hypot((x-cx)/rx,(y-cy)/ry));return best}
 
