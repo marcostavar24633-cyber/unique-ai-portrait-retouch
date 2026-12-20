@@ -286,5 +286,16 @@ function reply(f,w=f.created.at(-1),data=new Uint8ClampedArray(f.ctx.original.da
  assert.ok(c.adaptiveAutoStrength([.1,.9])>c.adaptiveAutoStrength([.1]));
  assert.ok(c.adaptiveAutoStrength([.1,.9])<c.adaptiveAutoStrength([.9]));
  });
+ await test('quality feedback proposes bounded reductions without increasing strength',()=>{
+ const c=vm.createContext({});vm.runInContext(fn('retouchQualityWarnings')+'\n'+fn('suggestQualityStrength'),c);
+ const bad={sampled:40,reduction:-2},detail={texture:{sampled:40,retention:50}},good={sampled:40,reduction:20,texture:{sampled:40,retention:90}};
+ assert.equal(c.suggestQualityStrength(60,bad),48);
+ assert.equal(c.suggestQualityStrength(50,detail),40);
+ assert.equal(c.suggestQualityStrength(50,good),50);
+ assert.equal(c.suggestQualityStrength(80,good),60);
+ assert.equal(c.suggestQualityStrength(50,{sampled:29,reduction:-5}),50);
+ assert.equal(c.suggestQualityStrength(0,bad),0);
+ assert.equal(c.suggestQualityStrength(NaN,bad),0);
+ });
  console.log(n+' checks passed');
 })().catch(e=>{console.error(e);process.exitCode=1});
