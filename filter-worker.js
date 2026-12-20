@@ -124,20 +124,21 @@ function healSample(data,mask,w,h,p,r){
  const x=p%w,y=Math.floor(p/w),sum=[0,0,0];let n=0;
  for(const scale of [1,2,3]){const radius=Math.max(2,r*scale);for(let j=0;j<16;j++){const a=j*Math.PI/8,xx=Math.round(x+Math.cos(a)*radius),yy=Math.round(y+Math.sin(a)*radius);if(xx<0||xx>=w||yy<0||yy>=h)continue;const q=yy*w+xx;if(mask[q]>0||data[q*4+3]!==data[p*4+3])continue;for(let k=0;k<3;k++)sum[k]+=data[q*4+k];n++}if(n>=8)break}return n?sum.map(v=>v/n):null;
 }
-function workerRetouchPixels(pixels,w,h,allowed,cfg,tone,base,frequency,sampleMask){
+function workerRetouchPixels(pixels,w,h,allowed,cfg,tone,base,frequency,sampleMask,indices=null,weights=null){
  const active=new Uint8ClampedArray(pixels),wrinkle=cfg.mode==='wrinkle',auto=cfg.mode==='autoEnhance',freq=cfg.mode==='frequency';
  const needs=retouchBufferNeeds(cfg.mode,cfg.adaptive!==false,!!cfg.face,cfg.tone);
  if(needs.tone&&!tone)tone=buildTone(pixels,w,h);
  if(needs.base&&!base)base=buildCorrection(pixels,w,h);
- for(let p=0;p<allowed.length;p++){
-  if(!(allowed[p]>0)||!cfg.strength)continue;
+ for(let j=0;j<(indices?indices.length:allowed.length);j++){
+  const p=indices?indices[j]:j,weight=indices?weights[j]:allowed[p];
+  if(!(weight>0)||!cfg.strength)continue;
   const i=p*4,r=pixels[i],g=pixels[i+1],b=pixels[i+2];let raw;
-  if(cfg.mode==='clone'){if(cfg.offset){const x=p%w+cfg.offset.x,y=Math.floor(p/w)+cfg.offset.y;if(x>=0&&x<w&&y>=0&&y<h){const q=(y*w+x)*4,a=allowed[p]*cfg.strength/100;for(let k=0;k<3;k++)active[i+k]=pixels[i+k]*(1-a)+pixels[q+k]*a}}continue}
-  if(cfg.mode==='heal'){const sample=healSample(pixels,sampleMask,w,h,p,cfg.radius);if(sample){const a=allowed[p]*cfg.strength/100;for(let k=0;k<3;k++)active[i+k]=pixels[i+k]*(1-a)+sample[k]*a}continue}
+  if(cfg.mode==='clone'){if(cfg.offset){const x=p%w+cfg.offset.x,y=Math.floor(p/w)+cfg.offset.y;if(x>=0&&x<w&&y>=0&&y<h){const q=(y*w+x)*4,a=weight*cfg.strength/100;for(let k=0;k<3;k++)active[i+k]=pixels[i+k]*(1-a)+pixels[q+k]*a}}continue}
+  if(cfg.mode==='heal'){const sample=healSample(pixels,sampleMask,w,h,p,cfg.radius);if(sample){const a=weight*cfg.strength/100;for(let k=0;k<3;k++)active[i+k]=pixels[i+k]*(1-a)+sample[k]*a}continue}
   if((wrinkle||auto||freq)&&cfg.pigmentLock&&pigmentDetail(pixels,w,h,p))continue;
   if(freq){
    if(cfg.protectDetails&&darkDetail(pixels,w,h,p))continue;
-   const alpha=retouchEdgeWeight(allowed[p])*cfg.strength/100;if(!alpha)continue;
+   const alpha=retouchEdgeWeight(weight)*cfg.strength/100;if(!alpha)continue;
    const score=cfg.frequencyWrinkles?wrinkleConfidence(Math.fround(wrinkleContrast(pixels,w,h,p%w,Math.floor(p/w)))):1;
    const texture=frequencyNaturalTexture(frequencySelectiveWeight(cfg.texture/100,cfg.textureLock?textureRetention(pixels,w,h,p):1,score),cfg.naturalLock);
    const toneDelta=(cfg.tone?tone[p]:0)*cfg.tone/100;
@@ -161,7 +162,7 @@ function workerRetouchPixels(pixels,w,h,allowed,cfg,tone,base,frequency,sampleMa
   else if(cfg.mode==='blemish')raw=Math.max(-20,Math.min(20,tone[p]*2+base[p]*.5));
   else if(cfg.mode==='shine')raw=-Math.max(0,Math.min(24,(Math.max(r,g,b)-180)*.32));
   else raw=localExposure(r,g,b,cfg.mode==='dodge'?1:-1);
-  const effectiveMask=wrinkle||auto?retouchEdgeWeight(allowed[p]):allowed[p];
+  const effectiveMask=wrinkle||auto?retouchEdgeWeight(weight):weight;
   const delta=Math.max(-Math.min(r,g,b),Math.min(raw*effectiveMask*cfg.strength/100,255-Math.max(r,g,b)));
   for(let k=0;k<3;k++)active[i+k]+=delta;
   if(auto&&cfg.redness){const correction=cfg.weights.redness*rednessCorrection(pixels,w,h,p)*effectiveMask*cfg.strength/100;active[i]-=correction;active[i+1]+=correction*.35}
@@ -179,11 +180,18 @@ function validExtraPixelConfig(cfg){
  const f=cfg.face?.frame,a=cfg.face?.eyeAreas;
  return !!f&&['ox','oy','ux','uy','vx','vy','minU','minV','width','height'].every(k=>Number.isFinite(f[k]))&&f.width>0&&f.height>0&&Array.isArray(a)&&a.length<=2&&a.every(v=>Array.isArray(v)&&v.length>=4&&v.slice(0,4).every(Number.isFinite)&&v[2]>0&&v[3]>0);
 }
+function validWorkerMask(allowed,indices,weights,n){
+ if(allowed instanceof Float32Array)return allowed.length===n&&indices==null&&weights==null;
+ if(allowed!==null||!(indices instanceof Uint32Array)||!(weights instanceof Float32Array)||indices.length!==weights.length||indices.length>n/4)return false;
+ let previous=-1;
+ for(let j=0;j<indices.length;j++){const p=indices[j],v=weights[j];if(p<=previous||p>=n||!Number.isFinite(v)||v<=0||v>1)return false;previous=p}
+ return true;
+}
 function processPixelRequest(data){
- const {pixels,width,height,allowed,config,tone,base=null,frequency=null,sampleMask=null}=data,n=width*height,valid=(value,length)=>value===null||value instanceof Float32Array&&value.length===length;
- if(!Number.isSafeInteger(width)||!Number.isSafeInteger(height)||width<1||height<1||!Number.isSafeInteger(n)||n>12000000||!(pixels instanceof Uint8ClampedArray)||pixels.length!==n*4||!(allowed instanceof Float32Array)||allowed.length!==n||!config||!['wrinkle','dodge','burn','shine','frequency','autoEnhance','clone','heal','circles','blemish'].includes(config.mode)||!['strength','texture','tone'].every(k=>Number.isFinite(config[k])&&config[k]>=0&&config[k]<=100)||!['textureLock','naturalLock','protectDetails','pigmentLock'].every(k=>typeof config[k]==='boolean')||!validExtraPixelConfig(config)||!valid(tone,n)||!valid(base,n)||!valid(frequency,n*3)||(config.mode==='heal'&&(!(sampleMask instanceof Float32Array)||sampleMask.length!==n)))throw Error('Invalid pixel request');
- const out=workerRetouchPixels(pixels,width,height,allowed,config,tone,base,frequency,sampleMask),result={type:'pixels',active:out.active},transfer=[out.active.buffer];
- for(const key of ['tone','base','frequency'])if(out[key]){result[key]=out[key];transfer.push(out[key].buffer)}
+ const {pixels,width,height,allowed,indices=null,weights=null,omitInputCaches=false,config,tone,base=null,frequency=null,sampleMask=null}=data,n=width*height,valid=(value,length)=>value===null||value instanceof Float32Array&&value.length===length;
+ if(!Number.isSafeInteger(width)||!Number.isSafeInteger(height)||width<1||height<1||!Number.isSafeInteger(n)||n>12000000||!(pixels instanceof Uint8ClampedArray)||pixels.length!==n*4||!validWorkerMask(allowed,indices,weights,n)||typeof omitInputCaches!=='boolean'||!config||!['wrinkle','dodge','burn','shine','frequency','autoEnhance','clone','heal','circles','blemish'].includes(config.mode)||!['strength','texture','tone'].every(k=>Number.isFinite(config[k])&&config[k]>=0&&config[k]<=100)||!['textureLock','naturalLock','protectDetails','pigmentLock'].every(k=>typeof config[k]==='boolean')||!validExtraPixelConfig(config)||!valid(tone,n)||!valid(base,n)||!valid(frequency,n*3)||(config.mode==='heal'&&(!(sampleMask instanceof Float32Array)||sampleMask.length!==n)))throw Error('Invalid pixel request');
+ const out=workerRetouchPixels(pixels,width,height,allowed,config,tone,base,frequency,sampleMask,indices,weights),result={type:'pixels',active:out.active},transfer=[out.active.buffer];
+ for(const key of ['tone','base','frequency'])if(out[key]&&!(omitInputCaches&&data[key])){result[key]=out[key];transfer.push(out[key].buffer)}
  self.postMessage(result,transfer);
 }
 self.onmessage=({data})=>{
