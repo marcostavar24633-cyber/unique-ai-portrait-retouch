@@ -138,3 +138,6 @@ for(const key of ['strength','radius']){const source=$(key),quick=$('quick_'+key
 document.addEventListener('input',syncQuickControls);document.addEventListener('click',()=>queueMicrotask(syncQuickControls));document.addEventListener('change',()=>queueMicrotask(syncQuickControls));syncQuickControls();
 
 $('quickMode').onchange=()=>{$('mode').value=$('quickMode').value;$('mode').dispatchEvent(new Event('change',{bubbles:true}));updateActiveTool();render()};
+
+function setPhotoFocus(active){document.body.classList.toggle('focusPhoto',active);const button=$('focusPhoto');button.setAttribute('aria-pressed',String(active));button.textContent=active?'Вернуть настройки':'Развернуть фото';hideBrushOutline()}
+$('focusPhoto').onclick=()=>setPhotoFocus(!document.body.classList.contains('focusPhoto'));document.addEventListener('keydown',e=>{if(e.key==='Escape'&&document.body.classList.contains('focusPhoto'))setPhotoFocus(false)});
